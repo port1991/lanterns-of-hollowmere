@@ -1,7 +1,7 @@
 // materials.js — photographic CC0 PBR detail (Poly Haven) for the ground, a shared palette of
 // architecture materials, and the sunset HDRI used for image-based lighting.
 import * as THREE from 'three';
-import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.min.js';
 
 const TEX = './assets/textures/';
 const TEXTURES = {

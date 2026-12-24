@@ -1,3 +1,7 @@
+[![make.fun · best-open-world-game-20261224-0000](https://make.fun/badge/best-open-world-game-20261224-0000.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
+[![rank](https://make.fun/badge/best-open-world-game-20261224-0000/{owner}/{repo}/rank.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
+[![reward](https://make.fun/badge/best-open-world-game-20261224-0000/{owner}/{repo}/reward.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
+
 # Lanterns of Hollowmere
 
 An original open-world browser game. The seven signal lanterns of the island of Hollowmere have gone dark. As the island courier you cross meadows, forests, sea cliffs, the northern highlands and the red canyon, on foot or in the Wayfarer buggy, and relight every relay. Evening falls as you go: the expedition starts at golden hour and ends under the stars, with the island lit by the lanterns you brought back.
@@ -10,7 +14,7 @@ Author: MadScientist. License: MIT (see LICENSE).
 node serve.ts            # serves game/ at http://localhost:8080
 ```
 
-Any static HTTP server works. The game is plain static files with no build step and makes no network request: three.js (MIT) is vendored under `game/vendor/three/`, and textures are local files under `game/assets/textures/`. It is made for desktop Chrome with a mouse and keyboard.
+Any static HTTP server works. The game is plain static files with no build step and makes no network request: three.js r187 (MIT) is vendored under `game/vendor/three/` as minified builds (`*.min.js`, made from the unmodified release with esbuild), and textures are local files under `game/assets/textures/`. It is made for desktop Chrome with a mouse and keyboard.
 
 ## Controls
 

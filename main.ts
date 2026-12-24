@@ -39,10 +39,14 @@ const caps: DossierCaps = {
   game_path_max_bytes: 1000,
 };
 try {
-  writeFileSync(
-    join(out, 'dossier.json'),
-    buildDossier(out, caps),
-  );
+  const dossier = buildDossier(out, caps);
+  writeFileSync(join(out, 'dossier.json'), dossier);
+  // Say what was handed in and how much of each cap it uses, so a local run shows the headroom left before a refusal.
+  const count = (v: number): string => v.toLocaleString('en-US');
+  const shots = readdirSync(join(out, 'screenshots')).filter((name) => !name.startsWith('.'));
+  const largestShot = Math.max(...shots.map((name) => lstatSync(join(out, 'screenshots', name)).size));
+  console.log(`main.ts: wrote dossier.json, ${count(Buffer.byteLength(dossier))} of ${count(DOSSIER_MAX_BYTES)} bytes`);
+  console.log(`main.ts: ${shots.length} of ${caps.screenshots?.max ?? DOSSIER_MAX_IMAGES} screenshots, the largest ${count(largestShot)} of ${count(caps.screenshots?.max_bytes ?? DOSSIER_MAX_BYTES)} bytes`);
 } catch (err) {
   if (!(err instanceof DossierError)) throw err;
   // buildDossier stops at its first refusal; print every one, each path with the cap it is over, and exit 1. The
