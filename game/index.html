@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lanterns of Hollowmere — an open-world expedition</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%23f2b544'/><path d='M16 6l3 8h-6z' fill='%23fff4d0'/></svg>">
+<link rel="stylesheet" href="./style.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="tracker" class="panel">
+    <div class="eyebrow" id="tracker-eyebrow">LANTERN EXPEDITION</div>
+    <div id="tracker-title">Collect the expedition lanterns</div>
+    <div id="tracker-hint">Head to the Harbor Outpost brazier.</div>
+    <div class="row">
+      <div class="progress"><div id="progress-fill"></div></div>
+      <div id="progress-text">0 / 7</div>
+    </div>
+    <div id="tracker-dist"></div>
+  </div>
+
+  <div id="compass"><canvas id="compass-canvas" width="520" height="44"></canvas></div>
+
+  <div id="minimap-wrap">
+    <canvas id="minimap" width="220" height="220"></canvas>
+    <div id="biome"></div>
+  </div>
+
+  <div id="status" class="panel">
+    <div id="mode">ON FOOT</div>
+    <div id="speed"><span id="speed-val">0</span> <small>km/h</small></div>
+    <div id="surface"></div>
+  </div>
+
+  <div id="prompt" class="hidden"></div>
+  <div id="banner" class="hidden"><div class="eyebrow" id="banner-eyebrow"></div><div id="banner-title"></div><div id="banner-sub"></div></div>
+  <div id="objective-marker" class="hidden"><div id="marker-icon">◆</div><div id="marker-dist"></div></div>
+
+  <div id="controls" class="panel">
+    <b>WASD</b> move · <b>Mouse</b> look · <b>Shift</b> sprint · <b>Space</b> jump · <b>E</b> vehicle · <b>M</b> map · <b>F</b> lantern · <b>H</b> hide hints
+  </div>
+</div>
+
+<div id="map-screen" class="hidden">
+  <canvas id="worldmap" width="1280" height="720"></canvas>
+  <div id="map-side" class="panel">
+    <div class="eyebrow">HOLLOWMERE CHART</div>
+    <h2>World Map</h2>
+    <div id="map-legend">
+      <div><span class="swatch arrow"></span> You</div>
+      <div><span class="swatch veh"></span> Wayfarer buggy</div>
+      <div><span class="swatch route"></span> Active route</div>
+      <div><span class="swatch lm"></span> Landmark</div>
+      <div><span class="swatch done"></span> Relay completed</div>
+      <div><span class="swatch wp"></span> Custom waypoint</div>
+    </div>
+    <div id="map-route-info"></div>
+    <ul id="map-list"></ul>
+    <p class="small">Click anywhere on the chart to set a waypoint. Right-click or press <b>C</b> to clear it. Press <b>M</b> or <b>Esc</b> to close.</p>
+  </div>
+</div>
+
+<div id="title">
+  <div class="title-card">
+    <div class="eyebrow">AN OPEN-WORLD EXPEDITION</div>
+    <h1>Lanterns of <span>Hollowmere</span></h1>
+    <p class="tag">The island's seven signal lanterns have gone dark. Cross meadows, cliffs, ridges and the red canyon — on foot or in the Wayfarer buggy — and carry the light home.</p>
+    <button id="play">Play</button>
+    <div class="title-controls">
+      <div><b>WASD</b><span>Move / drive</span></div>
+      <div><b>Mouse</b><span>Look around</span></div>
+      <div><b>Shift</b><span>Sprint</span></div>
+      <div><b>Space</b><span>Jump / brake</span></div>
+      <div><b>E</b><span>Enter / exit buggy</span></div>
+      <div><b>M</b><span>World map</span></div>
+    </div>
+  </div>
+</div>
+
+<div id="loading">Charting Hollowmere…</div>
+<div id="fade"></div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
