@@ -9,6 +9,18 @@ const TEXTURES = {
   rock: 'cliff_side', moss: 'mossy_rock', planks: 'weathered_planks', roof: 'clay_roof_tiles_02',
 };
 
+// Average linear colour of each photo. Dividing by it leaves pure surface detail around 1.0, so a
+// material's `color` is the colour you actually see.
+const MEAN = {
+  grass: [0.315, 0.232, 0.103], dry: [0.080, 0.048, 0.010], dirt: [0.072, 0.042, 0.022], sand: [0.152, 0.118, 0.074],
+  rock: [0.211, 0.091, 0.033], moss: [0.160, 0.154, 0.099], planks: [0.081, 0.058, 0.044], roof: [0.308, 0.085, 0.026],
+};
+export function neutralised(key, color) {
+  const c = new THREE.Color(color), [r, g, b] = MEAN[key];
+  return c.setRGB(c.r / r, c.g / g, c.b / b);
+}
+const meanGLSL = (key) => `vec3(${MEAN[key].map((v) => v.toFixed(3)).join(', ')})`;
+
 export async function loadTextures(onProgress = () => {}) {
   const loader = new THREE.TextureLoader();
   const out = {};
@@ -82,12 +94,12 @@ vec3 cliffSample(sampler2D t, float s) {
   float dist = length(vViewPosition);
   // two scales of the same photo hide the tiling
   float patches = gNoise(g * 0.045);
-  vec3 lawn = mix(texture2D(tGrass, g * 0.24).rgb, texture2D(tGrass, g.yx * 0.067).rgb, 0.4);
-  vec3 straw = texture2D(tDry, g * 0.19).rgb;
-  vec3 grass = mix(lawn, straw, smoothstep(0.45, 0.8, patches) * 0.6);
-  vec3 dirt = mix(texture2D(tDirt, g * 0.17).rgb, texture2D(tDirt, g.yx * 0.05).rgb, 0.3);
-  vec3 sand = texture2D(tSand, g * 0.13).rgb;
-  vec3 rock = mix(cliffSample(tRock, 0.085), cliffSample(tRock, 0.021), 0.35);
+  vec3 lawn = mix(texture2D(tGrass, g * 0.24).rgb, texture2D(tGrass, g.yx * 0.067).rgb, 0.4) / ${meanGLSL('grass')};
+  vec3 straw = texture2D(tDry, g * 0.19).rgb / ${meanGLSL('dry')};
+  vec3 grass = mix(lawn, straw, smoothstep(0.35, 0.75, patches) * 0.7);
+  vec3 dirt = mix(texture2D(tDirt, g * 0.17).rgb, texture2D(tDirt, g.yx * 0.05).rgb, 0.3) / ${meanGLSL('dirt')};
+  vec3 sand = texture2D(tSand, g * 0.13).rgb / ${meanGLSL('sand')};
+  vec3 rock = mix(cliffSample(tRock, 0.085), cliffSample(tRock, 0.021), 0.35) / ${meanGLSL('rock')};
   // let stones and gravel poke through at the borders between layers
   vec4 w = vSplat;
   float grain = gNoise(g * 1.7) - 0.5;
@@ -95,15 +107,13 @@ vec3 cliffSample(sampler2D t, float s) {
   w.w = clamp(w.w + grain * 0.5 * w.w * (1.0 - w.w) * 4.0, 0.0, 1.0);
   w /= w.x + w.y + w.z + w.w;
   vec3 photo = grass * w.x + dirt * w.y + sand * w.z + rock * w.w;
-  const vec3 LUMA = vec3(0.299, 0.587, 0.114);
-  // average brightness of each source photo, so only the deviation modulates the palette
-  float mean = dot(vec4(0.105, 0.20, 0.30, 0.17), w);
-  float contrast = clamp(dot(photo, LUMA) / mean, 0.25, 2.2);
-  float detail = mix(0.85, 0.35, smoothstep(60.0, 420.0, dist));
-  vec3 chroma = photo / max(dot(photo, LUMA), 0.02);
-  vec3 hue = mix(vec3(1.0), chroma, 0.22 + 0.2 * (w.y + w.w));
-  float macro = 0.88 + 0.24 * gNoise(g * 0.018 + 7.0);
-  diffuseColor.rgb *= mix(1.0, contrast, detail) * hue * macro;
+  // grass and sand photos are quite even, so push their contrast; gravel already has plenty
+  float punch = 1.0 + 0.8 * w.x + 1.2 * w.z;
+  photo = clamp(pow(photo, vec3(punch - 0.45 * w.y)), 0.2, 2.0);
+  float detail = mix(0.9, 0.4, smoothstep(60.0, 420.0, dist));
+  float macro = 0.8 + 0.34 * gNoise(g * 0.018 + 7.0);
+  float mottled = 0.86 + 0.28 * gNoise(g * 0.35);
+  diffuseColor.rgb *= mix(vec3(1.0), photo, detail) * macro * mix(1.0, mottled, w.x);
 }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 {
@@ -127,17 +137,17 @@ roughnessFactor = mix(roughnessFactor, 0.42, vSplat.z * (1.0 - smoothstep(0.1, 0
 export class MaterialLibrary {
   constructor(tex) {
     const std = (o) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, ...o });
-    const photo = (key, color, o = {}) => std({ map: tex[key], normalMap: tex[key + 'N'], color, ...o });
+    const photo = (key, color, o = {}) => std({ map: tex[key], normalMap: tex[key + 'N'], color: neutralised(key, color), ...o });
     const plaster = (color) => std({ color, normalMap: tex.sandN, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.95 });
     this.entries = {
       cream: plaster('#efe2c4'), rose: plaster('#dba78a'), sky: plaster('#a9c3c6'), ochre: plaster('#dcb469'), white: plaster('#f4efe6'), red: plaster('#b8392c'),
-      planks: photo('planks', '#e6d3b4'), timber: photo('planks', '#8b6a4a'), dark: photo('planks', '#5b4636'), painted: photo('planks', '#7fa3a0'),
-      clay: photo('roof', '#f0a688'), slate: photo('roof', '#8d9fb0'), thatch: photo('dry', '#f2cf7f', { roughness: 1 }),
-      stone: photo('moss', '#d9d2c4', { roughness: 0.95 }), granite: photo('rock', '#c9c3bb', { roughness: 0.95 }), mossy: photo('moss', '#a9bd80', { roughness: 1 }),
+      planks: photo('planks', '#b8966b'), timber: photo('planks', '#8a6544'), dark: photo('planks', '#5c4230'), painted: photo('planks', '#7fa3a0'),
+      clay: photo('roof', '#c4623f'), slate: photo('roof', '#66788c'), thatch: photo('dry', '#c9a55c', { roughness: 1 }),
+      stone: photo('moss', '#aaa294', { roughness: 0.95 }), granite: photo('rock', '#9b948b', { roughness: 0.95 }), mossy: photo('moss', '#87965f', { roughness: 1 }),
       iron: std({ color: '#3b4148', metalness: 0.65, roughness: 0.5 }), steel: std({ color: '#b4bec6', metalness: 0.75, roughness: 0.34 }),
       brass: std({ color: '#d2a04a', metalness: 0.8, roughness: 0.32 }), rope: std({ color: '#b3905e', roughness: 1 }),
       canvas: std({ color: '#f1e6cc', roughness: 0.95, side: THREE.DoubleSide }), banner: std({ color: '#cf4a2a', roughness: 0.9, side: THREE.DoubleSide }),
-      teal: std({ color: '#2f7f86', roughness: 0.7 }), hay: photo('dry', '#ffd56b', { roughness: 1 }), leaf: std({ color: '#5f8f3c', roughness: 1 }), petal: std({ color: '#ffffff', roughness: 0.9 }),
+      teal: std({ color: '#2f7f86', roughness: 0.7 }), hay: photo('dry', '#dcb04e', { roughness: 1 }), leaf: std({ color: '#5f8f3c', roughness: 1 }), petal: std({ color: '#ffffff', roughness: 0.9 }),
       solar: std({ color: '#1b3a72', metalness: 0.55, roughness: 0.2 }), enamel: std({ color: '#e7ecee', metalness: 0.15, roughness: 0.35 }),
       window: std({ color: '#ffd891', emissive: '#ff9f3a', emissiveIntensity: 0.6, roughness: 0.4 }),
       glass: std({ color: '#cfe6ee', transparent: true, opacity: 0.32, roughness: 0.08, metalness: 0.2, depthWrite: false }),

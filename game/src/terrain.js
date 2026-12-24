@@ -32,7 +32,7 @@ export const landmarkById = (id) => LANDMARKS.find((l) => l.id === id);
 export const MERE = { x: -20, z: -20, r: 62, level: 12, bed: 7.2 };
 // The red canyon is a sea inlet running east-west; the suspension bridge crosses it north-south.
 export const CANYON = { x0: 262, x1: 408, z: 20, halfWidth: 26, floor: -5 };
-export const BRIDGE = { x: 335, z0: -20, z1: 60, halfWidth: 4.2, y: 0 };
+export const BRIDGE = { x: 335, z0: -20, z1: 60, halfWidth: 5.4, y: 0 }; // wide enough to turn the buggy round
 // Sheltered water carved into the coastline.
 const COVES = [
   { x: 34, z: 412, r: 48, floor: -5 },
@@ -288,7 +288,7 @@ export function biomeName(x, z) {
 const C = {};
 for (const [name, hex] of Object.entries({
   deepSand: '#a8905f', sand: '#e0c88f', wetSand: '#9c8258', seabed: '#4d6a62',
-  grass: '#6d9b3f', meadow: '#86b043', dry: '#b9a950', forest: '#416f33', highland: '#8b8a5a', heather: '#8a6a86',
+  grass: '#5f8a34', meadow: '#749a38', dry: '#a4944a', forest: '#41692f', highland: '#8b8a5a', heather: '#8a6a86',
   rock: '#8f867a', rockDark: '#655f5a', snow: '#eceae6',
   road: '#b8976a', roadEdge: '#8f7a4c',
   strataA: '#c4633a', strataB: '#a34c30', strataC: '#dc9160', canyonFloor: '#b57a50',

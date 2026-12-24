@@ -156,8 +156,10 @@ export function sailboat(lib, { length = 7, color = 'red', stripe = 'white', sai
   hullMaterial.side = THREE.DoubleSide;
   b.add(color, hullGeometry(length, width, height), 0, -height * 0.45, 0);
   const deckY = height * 0.32;
-  b.box('planks', width * 0.72, 0.08, length * 0.62, 0, deckY, -length * 0.06);
-  for (const z of [-0.28, 0.02, 0.24]) b.box('timber', width * 0.84, 0.1, 0.34, 0, deckY + 0.28, z * length);
+  // the sole and thwarts narrow with the hull so no plank pokes through the bow
+  b.box('planks', width * 0.7, 0.08, length * 0.47, 0, deckY, -length * 0.135);
+  b.box('planks', width * 0.48, 0.08, length * 0.16, 0, deckY, length * 0.18);
+  for (const [z, w] of [[-0.28, 0.84], [0.02, 0.8], [0.24, 0.54]]) b.box('timber', width * w, 0.1, 0.34, 0, deckY + 0.28, z * length);
   for (const s of [-1, 1]) b.strut(stripe, [s * width * 0.47, height * 0.62, -length * 0.3], [s * width * 0.45, height * 0.62, length * 0.16], 0.07, 5);
   b.box('timber', 0.1, height * 1.1, 0.45, 0, height * 0.05, -length * 0.5);
   if (sails) {

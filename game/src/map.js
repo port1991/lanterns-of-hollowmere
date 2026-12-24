@@ -45,8 +45,9 @@ export function bakeWorldMap(size = 1000) {
     } else {
       const ci = Math.min(cols - 1, Math.round(i / block)), cj = Math.min(cols - 1, Math.round(j / block)), c = (cj * cols + ci) * 3;
       const relief = clamp(1 + ((here - right) * 0.55 + (here - down) * 0.75) * -0.36, 0.62, 1.22);
-      const k = 0.6;
-      r = lerp(r, tint[c] * 255 * 1.25, k) * relief; g = lerp(g, tint[c + 1] * 255 * 1.2, k) * relief; b = lerp(b, tint[c + 2] * 255 * 1.1, k) * relief;
+      // a watered-down wash of the biome colour over the paper
+      const k = 0.42;
+      r = lerp(r, tint[c] * 255 * 1.2, k) * relief; g = lerp(g, tint[c + 1] * 255 * 1.08, k) * relief; b = lerp(b, tint[c + 2] * 255 * 1.2, k) * relief;
       if (Math.floor(here / 9) !== Math.floor(right / 9) || Math.floor(here / 9) !== Math.floor(down / 9)) { r *= 0.88; g *= 0.86; b *= 0.83; }
     }
     if (above * (right - lake) < 0 || above * (down - lake) < 0) { r = 74; g = 50; b = 34; }
@@ -132,7 +133,7 @@ function decorate(ctx, size) {
   letter('Northern Highlands', 90, -405, 21, 0.03, 'rgba(74,50,32,0.85)');
   letter('Whisperwood', -185, 70, 21, -0.2, 'rgba(58,72,34,0.9)');
   letter('Sunmeadow', 165, 165, 21, 0.25, 'rgba(98,76,30,0.9)');
-  letter('Red Canyon', 392, 84, 17, 0, 'rgba(130,54,32,0.95)');
+  letter('Red Canyon', 392, 116, 17, 0, 'rgba(130,54,32,0.95)');
   letter('The Evening Sea', -400, 440, 24, 0.62, 'rgba(48,82,98,0.85)');
   letter('Lantern Sound', 420, 440, 24, -0.62, 'rgba(48,82,98,0.85)');
   ctx.restore();

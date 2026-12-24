@@ -55,7 +55,7 @@ export function buildWindmill(b, ctx) {
 
   // farmyard
   ctx.smokes.push(cottage(b, glow, { x: 16, z: -3, yaw: -0.85, w: 7, h: 3.2, d: 5.6, wall: 'cream', roof: 'thatch' }).smoke);
-  for (const [x, z, y] of [[-14, 4, 0], [-12.2, 5.4, 0], [-15.6, 5.8, 0], [-13.6, 4.7, 1.65], [-17, 1, 0]]) {
+  for (const [x, z, y] of [[-14, -8, 0], [-12.2, -6.6, 0], [-15.6, -6.2, 0], [-13.6, -7.3, 1.65], [-17, -11, 0]]) {
     b.cyl('hay', 0.95, 0.95, 1.6, x, y + 0.92, z, 16, 0, 0.5, Math.PI / 2);
     for (const s of [-0.45, 0.45]) b.torus('rope', 0.97, 0.03, x + Math.cos(0.5) * s, y + 0.92, z - Math.sin(0.5) * s, 0, Math.PI / 2 + 0.5, 0, 16);
     if (!y) b.solidCircle(x, z, 1.1, 1.9);
@@ -306,7 +306,7 @@ export function buildStones(b, ctx) {
     const a = (i / count) * Math.PI * 2 + 0.1, h = 5.4 + b.rnd() * 1.6;
     const x = Math.sin(a) * R, z = Math.cos(a) * R;
     b.at(x, -0.6, z, a, () => {
-      b.rock('stone', 3.0, h * 2.1, 1.9, 0, h / 2, 0, 0, (b.rnd() - 0.5) * 0.08);
+      b.rock('stone', 2.6, h * 1.25, 1.5, 0, h / 2, 0, 0, (b.rnd() - 0.5) * 0.08, 0.45);
       b.rock('mossy', 3.2, 1.6, 2.5, 0, 0.6, 0, 1);
     });
     runes.add(Math.sin(a) * (R - 1.12), h * 0.5, Math.cos(a) * (R - 1.12), 1.8, a + Math.PI);
@@ -316,8 +316,8 @@ export function buildStones(b, ctx) {
   for (const i of [2, 9, 12]) { // surviving lintels
     const p = tops[i], q = tops[(i + 1) % count];
     if (!p || !q) continue;
-    const y = Math.min(p.h, q.h) + 0.25;
-    b.rock('stone', 7.4, 2.0, 2.4, (p.x + q.x) / 2, y, (p.z + q.z) / 2, (p.a + q.a) / 2);
+    const y = Math.min(p.h, q.h) + 0.55;
+    b.rock('stone', 7.2, 1.3, 1.9, (p.x + q.x) / 2, y, (p.z + q.z) / 2, (p.a + q.a) / 2, 0, 0.45);
   }
   for (const [x, z, a] of [[-13.4, 5, 0.4], [9.5, 12.4, 1.2]]) b.rock('mossy', 5, 1.6, 2, x, 0.1, z, a);
   for (let i = 0; i < 4; i++) {

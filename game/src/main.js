@@ -361,10 +361,25 @@ function updateHud(dt) {
     : { driving: false, speed: world.courier.speed, mode: world.courier.speed > 6 ? 'SPRINTING' : 'ON FOOT', surface: ground }, dt);
 }
 
+// Trades resolution for smoothness on slower graphics hardware. Only ever steps down.
+const quality = { ratio: Math.min(window.devicePixelRatio || 1, 1.75), frames: 0, elapsed: 0 };
+function governQuality(delta) {
+  if (shotMode || !state.playing || delta > 0.5) return;
+  quality.frames++;
+  quality.elapsed += delta;
+  if (quality.elapsed < 3) return;
+  const slow = quality.elapsed / quality.frames > 1 / 38;
+  quality.frames = quality.elapsed = 0;
+  if (!slow || quality.ratio <= 0.6) return;
+  quality.ratio = Math.max(0.6, quality.ratio * 0.8);
+  renderer.setPixelRatio(quality.ratio);
+}
+
 const timer = new THREE.Timer();
 function frame(now) {
   requestAnimationFrame(frame);
   timer.update(now);
+  governQuality(timer.getDelta());
   const dt = Math.min(timer.getDelta(), 0.1);
   state.time += dt;
   const { time } = state;
@@ -421,7 +436,7 @@ async function boot() {
     const courier = new Courier(scene, harbor.x - 4, harbor.z + 14, glow);
     courier.yaw = Math.PI * 0.86;
     courier.snapToGround();
-    const buggy = new Buggy(scene, library, harbor.x + 6.5, harbor.z + 15.5, Math.PI * 0.86);
+    const buggy = new Buggy(scene, library, harbor.x + 1.8, harbor.z + 16, Math.PI * 0.9);
     const spare = [['windmill', -13, 14, 2.6], ['relay', -8, 10, 0.7], ['stones', 3.6, 14, 3.1]].map(([id, dx, dz, yaw]) => { const l = landmarkById(id); return new Buggy(scene, library, l.x + dx, l.z + dz, yaw); });
     const puffs = new ParticlePool(scene, 460), tracks = new TyreTracks(scene);
     return {

@@ -127,8 +127,8 @@ void main() {
   }
 
   // the sun: a crisp disc inside a soft corona
-  col += uSunGlow * pow(sd, 420.0) * 0.6;
-  col = mix(col, vec3(1.0, 0.965, 0.84), smoothstep(0.99925, 0.99955, sd) * step(-0.01, d.y));
+  col = min(col, vec3(1.0)) + uSunGlow * pow(sd, 900.0) * 0.35;
+  col = mix(col, vec3(1.0, 0.99, 0.92), smoothstep(0.99955, 0.99972, sd) * step(-0.01, d.y));
 
   if (d.y > 0.005) {
     // high streaks of cirrus

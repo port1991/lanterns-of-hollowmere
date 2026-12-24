@@ -2,7 +2,7 @@
 // working pier, crane, net racks and boats riding at anchor in the cove.
 import * as THREE from 'three';
 import { barrel, cottage, crate, lantern } from '../kit.js';
-import { PIER, SEA_LEVEL } from '../terrain.js';
+import { heightAt, PIER, SEA_LEVEL } from '../terrain.js';
 import { fireBowl, sailboat } from './shared.js';
 
 export function buildHarbor(b, ctx) {
@@ -30,12 +30,15 @@ export function buildHarbor(b, ctx) {
   // pier
   const px = PIER.x - b.origin.x, z0 = PIER.z0 - b.origin.z, z1 = PIER.z1 - b.origin.z;
   const deck = PIER.y - b.origin.y, water = SEA_LEVEL - b.origin.y;
+  // the landward end runs into the bank, where railings would poke out of the grass
+  const buried = (x, z) => heightAt(b.origin.x + x, b.origin.z + z) - b.origin.y > deck + 0.15;
   for (let z = z0 + 0.4; z < z1; z += 0.62) b.box('planks', PIER.halfWidth * 2 + (b.rnd() - 0.5) * 0.3, 0.16, 0.54, px + (b.rnd() - 0.5) * 0.08, deck - 0.08, z, 0, (b.rnd() - 0.5) * 0.03);
   for (const s of [-1, 1]) {
     b.box('timber', 0.3, 0.34, z1 - z0, px + s * 2.1, deck - 0.34, (z0 + z1) / 2);
     let previous = null;
     for (let z = z0 + 3; z <= z1; z += 5.2) {
       const x = px + s * (PIER.halfWidth + 0.05);
+      if (buried(x, z)) continue;
       b.cyl('timber', 0.2, 0.24, 7.4, x, deck - 2.5, z, 8);
       b.cyl('rope', 0.27, 0.27, 0.3, x, deck + 0.7, z, 8);
       if (previous) b.rope('rope', previous, [x, deck + 0.85, z], 0.35, 0.05);
@@ -44,7 +47,7 @@ export function buildHarbor(b, ctx) {
     b.solidBox(px + s * (PIER.halfWidth + 0.15), (z0 + z1) / 2 + 3, 0.12, (z1 - z0) / 2 - 3);
   }
   b.solidBox(px, z1 + 0.1, PIER.halfWidth, 0.12);
-  for (const [s, z] of [[-1, z0 + 8.2], [1, z0 + 18.6], [-1, z0 + 29], [1, z1 - 1.4]]) {
+  for (const [s, z] of [[-1, z0 + 13.4], [1, z0 + 21], [-1, z0 + 29], [1, z1 - 1.4]]) {
     const x = px + s * (PIER.halfWidth - 0.1);
     b.cyl('timber', 0.08, 0.1, 3.1, x, deck + 1.5, z, 6);
     b.strut('iron', [x, deck + 2.9, z], [x - s * 0.7, deck + 2.95, z], 0.035);
@@ -52,8 +55,8 @@ export function buildHarbor(b, ctx) {
     glow.add(p.x, p.y, p.z, '#ffb552', { size: 3, strength: 0.75, light: 0.9 });
   }
 
-  // treadwheel crane swinging a crate over the quay
-  b.at(15, 0, 26, -0.5, () => {
+  // treadwheel crane on the west quay, swinging a crate over the water
+  b.at(-13.5, 0, 27.5, 0.4, () => {
     b.box('stone', 3.2, 0.7, 3.2, 0, 0.2, 0);
     b.cyl('timber', 0.3, 0.42, 9, 0, 4.8, 0, 8);
     b.strut('timber', [0, 8.2, -1.6], [0, 11.6, 7.6], 0.22, 6);
@@ -72,8 +75,8 @@ export function buildHarbor(b, ctx) {
   barrel(b, 10.1, 24.8, 1.2);
   crate(b, -7, 26, 1.3, 0.3); crate(b, -5.4, 26.6, 1.0, 0.8); crate(b, -6.8, 26, 0.9, 1.1, 1.3);
   crate(b, 19.6, 16, 1.2, 0.2); crate(b, 18.2, 17.1, 1.0, 0.7); crate(b, -13, 11, 1.2, 0.5);
-  // net-drying rack with cork floats
-  b.at(-13, 0, 28, 0.25, () => {
+  // net-drying rack with cork floats, east of the pier
+  b.at(17.5, 0, 25, -0.35, () => {
     for (const s of [-1, 0, 1]) b.cyl('timber', 0.08, 0.1, 2.6, s * 3, 1.2, 0, 6);
     b.strut('timber', [-3.3, 2.3, 0], [3.3, 2.3, 0], 0.06);
     for (let i = 0; i <= 16; i++) b.rope('rope', [-3 + i * 0.375, 2.3, 0], [-2.6 + i * 0.34, 0.25, 0.9], -0.12, 0.018, 4);
@@ -101,7 +104,7 @@ export function buildHarbor(b, ctx) {
     b.rope('rope', [x, 4.4, z], [nx, 4.4, nz], 1.1, 0.025, 14);
     for (let k = 1; k < 7; k++) {
       const t = k / 7, lx = x + (nx - x) * t, lz = z + (nz - z) * t, ly = 4.4 - 1.1 * 4 * t * (1 - t) - 0.26;
-      b.sphere(k % 2 ? 'window' : 'banner', 0.17, lx, ly, lz, 8);
+      b.sphere(k % 2 ? 'window' : 'banner', 0.12, lx, ly, lz, 10);
       if (k % 2) { const p = b.world(lx, ly, lz); glow.add(p.x, p.y, p.z, '#ffc05e', { size: 1.7, strength: 0.6 }); }
     }
   });

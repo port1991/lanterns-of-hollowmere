@@ -86,12 +86,13 @@ export class Builder {
     }
     return this.add(material, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), segments, radius, 5));
   }
-  // Irregular boulder or hewn block.
-  rock(material, w, h, d, x, y, z, ry = 0, tilt = 0) {
-    const g = flat(new THREE.IcosahedronGeometry(0.5, 1));
+  // Irregular boulder. `hewn` below 1 squares it off into a slab, the way a mason would.
+  rock(material, w, h, d, x, y, z, ry = 0, tilt = 0, hewn = 1) {
+    const g = flat(new THREE.IcosahedronGeometry(0.5, hewn < 1 ? 3 : 1));
     const p = g.attributes.position, s = this.rnd() * 100;
+    const square = (v) => Math.sign(v) * Math.abs(v * 2) ** hewn * 0.5;
     for (let i = 0; i < p.count; i++) {
-      const px = p.getX(i), py = p.getY(i), pz = p.getZ(i);
+      const px = square(p.getX(i)), py = square(p.getY(i)), pz = square(p.getZ(i));
       const k = 1 + 0.16 * Math.sin(px * 7 + s) * Math.sin(py * 6 + s * 2) + 0.1 * Math.sin(pz * 9 + s);
       p.setXYZ(i, px * k * w, py * k * h, pz * k * d);
     }

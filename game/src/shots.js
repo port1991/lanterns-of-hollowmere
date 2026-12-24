@@ -20,10 +20,10 @@ const SHOTS = {
   overview(game) {
     game.quest.skipTo(1);
     game.sky.setDusk(0.24, true);
-    placeCourier(game, 36.5, 352, Math.PI * 0.93);
-    placeBuggy(game.buggy, 28, 350, Math.PI * 0.8);
-    game.rig.yaw = 0.2;
-    return () => ({ from: [58, 13, 386], to: [18, 7, 330], fov: 58 });
+    placeCourier(game, 39, 352, Math.PI * 1.2);
+    placeBuggy(game.buggy, 45, 347, Math.PI * 1.3);
+    game.rig.yaw = 0.49;
+    return () => ({ from: [61, 6.5, 402], to: [25, 9, 335], fov: 57 });
   },
   // The Wayfarer at speed on the coast road towards the lighthouse.
   drive(game) {
@@ -40,9 +40,9 @@ const SHOTS = {
     game.quest.skipTo(2);
     game.quest.discover('arch');
     game.sky.setDusk(0.2, true);
-    placeCourier(game, -214, 262, -2.4);
-    placeBuggy(game.buggy, -190, 268, -1.7);
-    for (let i = 0; i < 60; i++) game.map.remember(30 - i * 4.1, 330 - Math.sin(i * 0.05) * 20 - i * 0.95);
+    placeCourier(game, -148, 282, -1.9);
+    placeBuggy(game.buggy, -118, 292, -1.7);
+    for (let i = 0; i < 60; i++) game.map.remember(30 - i * 3, 330 - Math.sin(i * 0.05) * 14 - i * 0.7);
     game.toggleMap(true);
     return null;
   },

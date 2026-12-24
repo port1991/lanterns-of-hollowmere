@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { flat, mergeGeometries, paint, paintRamp, worldUVs } from './geo.js';
 import { mulberry32, Noise2D, smoothstep } from './noise.js';
 import { addCircle } from './colliders.js';
+import { neutralised } from './materials.js';
 import {
   CANYON, heightAt, inCanyonGap, inMere, LANDMARKS, MERE, moistureAt, onBridge, onPier, roadDistance, slopeAt, terrainColor, WORLD_HALF,
 } from './terrain.js';
@@ -32,6 +33,10 @@ function windy(material, strength, { carpet = false } = {}) {
   push.xz += away / max(near, 0.1) * smoothstep(1.3, 0.2, near) * transformed.y * 0.9;` : ''}
   transformed += transpose(mat3(instanceMatrix)) * push / dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz);
 }`);
+    // blades are lit like the ground they grow from, whichever side faces the viewer
+    if (material.side === THREE.DoubleSide) {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
+    }
   };
   material.customProgramCacheKey = () => `windy-${strength}-${carpet}`;
   return material;
@@ -39,8 +44,8 @@ function windy(material, strength, { carpet = false } = {}) {
 
 // ------------------------------------------------------------------ plant models
 // Rounded leaf mass: a lumpy sphere whose normals point outwards, so light wraps softly round it.
-function leafMass(r, x, y, z, low, high, seed) {
-  const g = flat(new THREE.IcosahedronGeometry(1, 2));
+function leafMass(r, x, y, z, low, high, seed, detail = r > 1.65 ? 2 : 1) {
+  const g = flat(new THREE.IcosahedronGeometry(1, detail));
   const p = g.attributes.position, n = g.attributes.normal;
   for (let i = 0; i < p.count; i++) {
     const px = p.getX(i), py = p.getY(i), pz = p.getZ(i);
@@ -81,7 +86,7 @@ function birch(low, high) {
     const g = flat(new THREE.CylinderGeometry(0.165, 0.175, 0.07, 7, 1, true));
     parts.push(paint(g.translate(0.03 * i, 0.7 + i * 0.55, 0.02 * i), '#3a342e'));
   }
-  [[0.2, 5.6, 0, 1.25], [0.75, 4.7, 0.35, 0.95], [-0.5, 4.8, -0.3, 1.0], [0.25, 6.8, 0.1, 0.9]].forEach(([x, y, z, r], i) => parts.push(leafMass(r, x, y, z, low, high, 40 + i)));
+  [[0.2, 5.6, 0, 1.25], [0.75, 4.7, 0.35, 0.95], [-0.5, 4.8, -0.3, 1.0], [0.25, 6.8, 0.1, 0.9]].forEach(([x, y, z, r], i) => parts.push(leafMass(r, x, y, z, low, high, 40 + i, 2)));
   return mergeGeometries(parts);
 }
 
@@ -205,9 +210,9 @@ export class Foliage {
     this.hidden = new Set();
     scene.add(this.group);
 
-    // a leafy photo gives the canopies texture; its low average brightness is lifted by `color`
-    const leaves = windy(new THREE.MeshStandardMaterial({ vertexColors: true, map: tex.grass, color: new THREE.Color(3.6, 3.4, 3.8), roughness: 0.95 }), 0.0022);
-    const stone = new THREE.MeshStandardMaterial({ vertexColors: true, map: tex.rock, normalMap: tex.rockN, color: new THREE.Color(1.7, 1.7, 1.75), roughness: 0.95 });
+    // photos add leafy and stony grain; the vertex colours decide the hue
+    const leaves = windy(new THREE.MeshStandardMaterial({ vertexColors: true, map: tex.grass, color: neutralised('grass', '#ffffff'), roughness: 0.95 }), 0.0022);
+    const stone = new THREE.MeshStandardMaterial({ vertexColors: true, map: tex.rock, normalMap: tex.rockN, color: neutralised('rock', '#d6d2cc'), roughness: 0.95 });
 
     const wood = (x, z) => clump.fbm(x * 0.012, z * 0.012, 3); // groves and glades
     const pines = scatter(2300, 11, (x, z, h) => h > 7 && h < 72 && slopeAt(x, z) < 0.36 && clearOfFeatures(x, z, 5)
@@ -308,7 +313,7 @@ export class Foliage {
     const grassy = (x, z, h) => h > (inMere(x, z, 1.2) ? MERE.level + 0.8 : 2.9) && h < 74 && roadDistance(x, z) > 4.3 + n(x * 1.7) * 0.7
       && slopeAt(x, z) < 0.3 && !onBridge(x, z) && !onPier(x, z) && !(inCanyonGap(x, z) && h < 20)
       && !LANDMARKS.some((l) => l.id === 'harbor' && Math.hypot(x - l.x, z - 6 - l.z) < 9);
-    const grass = new Carpet(blades(7, 0.62, 0.032, 0.62, '#7d7d74', '#ffffff', 2), cloth(), 92, 1, (x, z, h, r, out) => {
+    const grass = new Carpet(blades(7, 0.5, 0.028, 0.75, '#7d7d74', '#ffffff', 2), cloth(), 125, 1, (x, z, h, r, out) => {
       if (!grassy(x, z, h)) return 0;
       terrainColor(x, z, h, 0, ground);
       const v = 1.15 + r * 0.5;
@@ -321,7 +326,7 @@ export class Foliage {
       if (patch < 0.08 || h > 60 || !grassy(x, z, h)) return 0;
       const kind = Math.floor((clump.noise(x * 0.017, z * 0.017 + 60) * 0.5 + 0.5) * 5 + r * 1.2) % 5;
       out.copy(palette[kind]);
-      return 0.75 + r * 0.6;
+      return 0.55 + r * 0.45;
     });
     scene.add(grass.mesh, flowers.mesh);
     return [grass, flowers];

@@ -203,6 +203,9 @@ export class Buggy {
         this.spring.vp += clamp(-into * 0.05, 0, 0.9) * Math.sign(forward);
       }
       nx = hit.x; nz = hit.z;
+      // wedged between obstacles the chassis cannot keep more speed than the ground it covers
+      const speed = Math.hypot(this.vx, this.vz), covered = Math.hypot(nx - this.pos.x, nz - this.pos.z) / dt;
+      if (speed > covered) { this.vx *= covered / speed; this.vz *= covered / speed; }
     }
     const climb = this.floorAt(nx, nz) - this.pos.y;
     const travel = Math.hypot(nx - this.pos.x, nz - this.pos.z);
@@ -306,7 +309,7 @@ export class Buggy {
       puffs.emit({
         x: w.x + (Math.random() - 0.5) * 0.4, y: w.y + 0.2, z: w.z + (Math.random() - 0.5) * 0.4,
         vx: -this.vx * 0.12 + (Math.random() - 0.5) * 1.5, vy: 0.7 + Math.random() * (wading ? 3.5 : 1.1), vz: -this.vz * 0.12 + (Math.random() - 0.5) * 1.5,
-        life: wading ? 0.7 : 1.1 + Math.random() * 0.9, size: wading ? 0.5 : 0.7 + v * 0.02, grow: wading ? 1 : 2.8, alpha: (this.onRoad ? 0.34 : 0.22) + (sliding ? 0.14 : 0),
+        life: wading ? 0.7 : 1.1 + Math.random() * 0.9, size: wading ? 0.5 : 0.9 + v * 0.025, grow: wading ? 1 : 2.8, alpha: (this.onRoad ? 0.6 : 0.36) + (sliding ? 0.2 : 0),
         drag: 1.1, lift: wading ? -9 : 0.25, color: wading ? colours.spray : this.onRoad ? colours.dust : colours.soil,
       });
     }
@@ -359,7 +362,7 @@ export class TyreTracks {
             gl_FragColor.a *= 1.0 - fogAmount();
           #endif
         }`,
-      transparent: true, depthWrite: false, fog: true, toneMapped: false,
+      transparent: true, depthWrite: false, fog: true, toneMapped: false, side: THREE.DoubleSide,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     }));
     this.mesh.frustumCulled = false;

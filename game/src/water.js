@@ -92,7 +92,7 @@ void main() {
 
   // foam: a lacy line at the waterline and two wave bands rolling in behind it
   float lace = noised(p * 1.25 + vec2(uTime * 0.12, -uTime * 0.1)).x * 0.6 + fine.x * 0.4;
-  float shore = 1.0 - smoothstep(0.0, 0.5, depth - lace * 0.35);
+  float shore = (1.0 - smoothstep(0.0, 0.3, depth - lace * 0.22)) * smoothstep(0.2, 0.6, lace + 0.12);
   float phase = depth * 1.9 + uTime * 0.75 + noised(p * 0.09).x * 5.0;
   float band = smoothstep(0.78, 1.0, sin(phase)) * smoothstep(2.8, 0.4, depth) * smoothstep(0.38, 0.62, lace);
   float cap = smoothstep(0.52, 0.75, vCrest * uSwell) * smoothstep(0.55, 0.8, lace) * 0.4;
