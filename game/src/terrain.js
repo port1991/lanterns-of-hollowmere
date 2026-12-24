@@ -1,7 +1,10 @@
-// terrain.js — the island of Hollowmere: height field, biomes, road network,
-// terrain mesh with procedural vertex colours, the sea, and top-down map colours.
+// terrain.js — the island of Hollowmere: sculpted height field, biomes, road network,
+// chunked terrain mesh and the queries (ground height, water level, biome) everything else uses.
+//
+// The analytic height function is evaluated once per grid node at load. Gameplay then reads the
+// very same triangles the renderer draws, so boots, wheels and buildings sit exactly on the ground.
 import * as THREE from 'three';
-import { Noise2D, clamp, lerp, smoothstep, saturate } from './noise.js';
+import { Noise2D, clamp, lerp, smoothstep } from './noise.js';
 
 export const WORLD_HALF = 640;
 export const SEA_LEVEL = 0;
@@ -12,19 +15,29 @@ const nDetail = new Noise2D(4242);
 const nMoist = new Noise2D(777);
 const nCoast = new Noise2D(99);
 
+// `pad` flattens the ground around a landmark: explicit height (or null for the natural one),
+// flat radius and the distance over which it blends back into the hills.
 export const LANDMARKS = [
-  { id: 'harbor',     name: 'Harbor Outpost',            x: 30,   z: 330,  r: 34, kind: 'harbor' },
-  { id: 'lighthouse', name: 'Tidewatch Lighthouse',       x: -330, z: 210,  r: 26, kind: 'lighthouse' },
-  { id: 'arch',       name: 'Sunken Stone Arch',          x: -300, z: -170, r: 30, kind: 'arch' },
-  { id: 'windmill',   name: 'Windmill Ridge',             x: -60,  z: -330, r: 30, kind: 'windmill' },
-  { id: 'relay',      name: 'Solar Relay Tower',          x: 250,  z: -270, r: 28, kind: 'relay' },
-  { id: 'bridge',     name: 'Canyon Suspension Bridge',   x: 335,  z: 20,   r: 26, kind: 'bridge' },
-  { id: 'stones',     name: 'Hollowmere Standing Stones', x: -20,  z: -20,  r: 30, kind: 'stones' },
+  { id: 'harbor',     name: 'Harbor Outpost',             x: 30,   z: 330,  r: 34, kind: 'harbor',     pad: { h: 4.6, r: 33, blend: 92 } },
+  { id: 'lighthouse', name: 'Tidewatch Lighthouse',       x: -330, z: 210,  r: 26, kind: 'lighthouse', pad: { h: 19, r: 22, blend: 48 } },
+  { id: 'arch',       name: 'Sunken Stone Arch',          x: -366, z: -170, r: 30, kind: 'arch',       pad: { h: 3.4, r: 17, blend: 92 } },
+  { id: 'windmill',   name: 'Windmill Ridge',             x: -60,  z: -330, r: 30, kind: 'windmill',   pad: { h: null, r: 26, blend: 50 } },
+  { id: 'relay',      name: 'Solar Relay Tower',          x: 250,  z: -270, r: 28, kind: 'relay',      pad: { h: null, r: 25, blend: 48 } },
+  { id: 'bridge',     name: 'Canyon Suspension Bridge',   x: 335,  z: 20,   r: 26, kind: 'bridge',     pad: null },
+  { id: 'stones',     name: 'Hollowmere Standing Stones', x: -20,  z: -20,  r: 30, kind: 'stones',     pad: { h: 13.5, r: 15, blend: 25 } },
 ];
 export const landmarkById = (id) => LANDMARKS.find((l) => l.id === id);
 
-export const MERE = { x: -20, z: -20, r: 62 };
-export const CANYON = { x0: 262, x1: 408, z: 20, halfWidth: 24 };
+// The mere is an upland lake: its surface sits well above the sea.
+export const MERE = { x: -20, z: -20, r: 62, level: 12, bed: 7.2 };
+// The red canyon is a sea inlet running east-west; the suspension bridge crosses it north-south.
+export const CANYON = { x0: 262, x1: 408, z: 20, halfWidth: 26, floor: -5 };
+export const BRIDGE = { x: 335, z0: -20, z1: 60, halfWidth: 4.2, y: 0 };
+// Sheltered water carved into the coastline.
+const COVES = [
+  { x: 34, z: 412, r: 48, floor: -5 },
+  { x: -408, z: -170, r: 36, floor: -4.5 },
+];
 
 function islandMask(x, z) {
   const ang = Math.atan2(z, x);
@@ -34,6 +47,8 @@ function islandMask(x, z) {
   return 1 - smoothstep(ISLAND_RADIUS - 120, ISLAND_RADIUS + 40, r);
 }
 
+const bump = (x, z, cx, cz, sigma) => Math.exp(-((x - cx) ** 2 + (z - cz) ** 2) / (2 * sigma * sigma));
+
 function rawHeight(x, z) {
   const mask = islandMask(x, z);
   if (mask <= 0.0001) return -14 + 2 * nBase.noise(x * 0.01, z * 0.01);
@@ -42,44 +57,106 @@ function rawHeight(x, z) {
   const detail = nDetail.fbm(x * 0.02, z * 0.02, 3) * 1.6;
   const north = smoothstep(60, -380, z) * 22;
   let h = 6 + hills + ridges * (0.45 + 0.55 * smoothstep(40, -300, z)) + north + detail;
-  const dr = Math.hypot((x + 60) * 0.7, (z + 330));
-  h += 16 * Math.exp(-(dr * dr) / (2 * 120 * 120));
-  const dl = Math.hypot(x + 330, z - 210);
-  h += 9 * Math.exp(-(dl * dl) / (2 * 70 * 70));
+  h += 16 * bump(x * 0.7 - 18, z, -60, -330, 120);
+  h += 11 * bump(x, z, -330, 210, 70);
+  h += 9 * bump(x, z, 335, 20, 85);
+  // two craggy summits give the northern skyline a silhouette
+  h += 34 * bump(x, z, 95, -318, 46) * (0.8 + 0.4 * nDetail.ridged(x * 0.018, z * 0.018, 3));
+  h += 26 * bump(x, z, -215, -300, 44) * (0.8 + 0.4 * nDetail.ridged(x * 0.02 + 5, z * 0.02, 3));
   h = h * mask - 16 * (1 - mask);
   if (h > -1.5 && h < 3.5) h = lerp(h, 1.2 + (h - 1.2) * 0.45, 0.6);
   return h;
 }
 
+// Sandstone terraces: the canyon walls step down in strata instead of one smooth ramp.
+function terrace(h, step) {
+  const k = h / step;
+  const f = Math.floor(k);
+  return (f + smoothstep(0.45, 1.0, k - f)) * step;
+}
+
+function carveCanyon(x, z, h) {
+  if (x < CANYON.x0 - 45 || Math.abs(z - CANYON.z) > CANYON.halfWidth * 1.6) return h;
+  const wobble = nDetail.noise(x * 0.03, 4.2) * 3.5;
+  const dz = Math.abs(z - CANYON.z + wobble);
+  const along = smoothstep(CANYON.x0 - 45, CANYON.x0 + 25, x);
+  const across = 1 - smoothstep(CANYON.halfWidth * 0.5, CANYON.halfWidth * 1.18, dz);
+  const cut = lerp(h, Math.min(h, CANYON.floor), along * across);
+  const stepped = terrace(cut, 4.2);
+  return lerp(cut, stepped, 0.75 * along * smoothstep(0, 0.1, across) * smoothstep(1, 5, cut));
+}
+
+function carveWater(x, z, h) {
+  for (const c of COVES) {
+    const d = Math.hypot(x - c.x, z - c.z) + nDetail.noise(x * 0.04, z * 0.04) * 5;
+    if (d < c.r * 1.3) h = lerp(h, Math.min(h, c.floor), 1 - smoothstep(c.r * 0.55, c.r * 1.05, d));
+  }
+  const dm = Math.hypot(x - MERE.x, z - MERE.z) + nDetail.noise(x * 0.03 + 9, z * 0.03) * 6;
+  if (dm < MERE.r * 1.9) {
+    // a gentle bowl around the lake, then the lake bed itself
+    h = lerp(h, clamp(h, MERE.level + 0.9, MERE.level + 3.5), 1 - smoothstep(MERE.r * 1.0, MERE.r * 1.9, dm));
+    h = lerp(h, MERE.bed, 1 - smoothstep(MERE.r * 0.72, MERE.r * 1.02, dm));
+  }
+  return h;
+}
+
+const padHeight = new Map();
+for (const l of LANDMARKS) if (l.pad) padHeight.set(l.id, l.pad.h ?? Math.max(rawHeight(l.x, l.z), 3));
+BRIDGE.y = Math.max(rawHeight(BRIDGE.x, BRIDGE.z0 - 6), rawHeight(BRIDGE.x, BRIDGE.z1 + 6)) + 0.6;
+const bridgeEnds = [{ x: BRIDGE.x, z: BRIDGE.z0 - 5 }, { x: BRIDGE.x, z: BRIDGE.z1 + 5 }];
+
+function sculpted(x, z) {
+  let h = carveWater(x, z, carveCanyon(x, z, rawHeight(x, z)));
+  for (const l of LANDMARKS) {
+    if (!l.pad) continue;
+    const d = Math.hypot(x - l.x, z - l.z);
+    if (d >= l.pad.blend) continue;
+    // land rises back to the hills, but a pad never fills in the water beside it
+    if (h < 0.5 && l.id !== 'stones') continue;
+    h = lerp(h, padHeight.get(l.id), 1 - smoothstep(l.pad.r, l.pad.blend, d));
+  }
+  for (const e of bridgeEnds) {
+    const outward = (z - e.z) * Math.sign(e.z - CANYON.z);
+    const d = Math.hypot(x - e.x, Math.max(0, Math.abs(outward) - 3));
+    if (d < 24 && outward > -6) h = lerp(h, BRIDGE.y, 1 - smoothstep(6, 24, d));
+  }
+  return h;
+}
+
+// ------------------------------------------------------------------ roads
 export const ROAD_LINKS = [
-  ['harbor', 'lighthouse'],
-  ['lighthouse', 'arch'],
-  ['arch', 'windmill'],
-  ['windmill', 'relay'],
-  ['relay', 'bridge'],
-  ['bridge', 'harbor'],
-  ['harbor', 'stones'],
-  ['stones', 'windmill'],
-  ['stones', 'relay'],
+  ['harbor', 'lighthouse'], ['lighthouse', 'arch'], ['arch', 'windmill'], ['windmill', 'relay'],
+  ['relay', 'bridge'], ['bridge', 'harbor'], ['harbor', 'stones'], ['stones', 'windmill'], ['stones', 'relay'],
 ];
+
+// Roads reach the bridge at whichever end faces them rather than diving into the canyon.
+function roadAnchor(landmark, other) {
+  if (landmark.id !== 'bridge') return landmark;
+  return other.z < CANYON.z ? { x: BRIDGE.x, z: BRIDGE.z0 - 4 } : { x: BRIDGE.x, z: BRIDGE.z1 + 4 };
+}
 
 function buildRoads() {
   const roads = [];
   for (const [a, b] of ROAD_LINKS) {
-    const A = landmarkById(a), B = landmarkById(b);
+    const la = landmarkById(a), lb = landmarkById(b);
+    const A = roadAnchor(la, lb), B = roadAnchor(lb, la);
     const pts = [];
-    const steps = 48;
+    const steps = 56;
     const dx = B.x - A.x, dz = B.z - A.z;
     const len = Math.hypot(dx, dz);
     const nx = -dz / len, nz = dx / len;
     const bend = nDetail.noise(A.x * 0.01 + B.z * 0.003, B.x * 0.01) * Math.min(60, len * 0.18);
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
-      const s = Math.sin(t * Math.PI);
-      pts.push({ x: A.x + dx * t + nx * bend * s, z: A.z + dz * t + nz * bend * s });
+      const envelope = Math.sin(t * Math.PI);
+      const s = bend * envelope + Math.sin(t * Math.PI * 4 + A.x) * 5 * envelope;
+      pts.push({ x: A.x + dx * t + nx * s, z: A.z + dz * t + nz * s });
     }
     roads.push({ a, b, pts });
   }
+  const deck = [];
+  for (let i = 0; i <= 8; i++) deck.push({ x: BRIDGE.x, z: lerp(BRIDGE.z0 - 4, BRIDGE.z1 + 4, i / 8) });
+  roads.push({ a: 'bridge', b: 'bridge', pts: deck, deck: true });
   return roads;
 }
 export const ROADS = buildRoads();
@@ -90,7 +167,7 @@ const roadGrid = new Map();
   for (const road of ROADS) {
     for (let i = 0; i < road.pts.length - 1; i++) {
       const p = road.pts[i], q = road.pts[i + 1];
-      const seg = { ax: p.x, az: p.z, bx: q.x, bz: q.z, road };
+      const seg = { ax: p.x, az: p.z, bx: q.x, bz: q.z };
       const minx = Math.floor((Math.min(p.x, q.x) - 14) / CELL), maxx = Math.floor((Math.max(p.x, q.x) + 14) / CELL);
       const minz = Math.floor((Math.min(p.z, q.z) - 14) / CELL), maxz = Math.floor((Math.max(p.z, q.z) + 14) / CELL);
       for (let gx = minx; gx <= maxx; gx++) for (let gz = minz; gz <= maxz; gz++) {
@@ -117,232 +194,221 @@ export function roadDistance(x, z) {
   return best;
 }
 
-const padHeights = new Map();
-for (const l of LANDMARKS) padHeights.set(l.id, Math.max(rawHeight(l.x, l.z), 3.0));
-
+export const inMere = (x, z, scale = 1) => Math.hypot(x - MERE.x, z - MERE.z) < MERE.r * scale;
 export function inCanyonGap(x, z) {
-  return x > CANYON.x0 - 2 && x < CANYON.x1 + 2 && Math.abs(z - CANYON.z) < CANYON.halfWidth + 4;
+  return x > CANYON.x0 - 30 && Math.abs(z - CANYON.z) < CANYON.halfWidth + 10;
 }
 
-function canyonCut(x, z, h) {
-  if (x < CANYON.x0 - 40 || x > CANYON.x1 + 80) return h;
-  const dz = Math.abs(z - CANYON.z);
-  const along = smoothstep(CANYON.x0 - 40, CANYON.x0 + 30, x) * (1 - smoothstep(CANYON.x1 + 30, CANYON.x1 + 80, x));
-  const across = 1 - smoothstep(CANYON.halfWidth * 0.55, CANYON.halfWidth * 1.35, dz);
-  return lerp(h, Math.min(h, 3.0), along * across);
-}
-
-function mereCut(x, z, h) {
-  const d = Math.hypot(x - MERE.x, (z - MERE.z) * 1.25);
-  const t = 1 - smoothstep(MERE.r * 0.55, MERE.r * 1.15, d);
-  return lerp(h, Math.min(h, -3.5), t);
-}
-
-export function heightAt(x, z) {
-  let h = rawHeight(x, z);
-  h = canyonCut(x, z, h);
-  h = mereCut(x, z, h);
-  for (const l of LANDMARKS) {
-    const d = Math.hypot(x - l.x, z - l.z);
-    if (d < l.r * 1.6) {
-      const t = 1 - smoothstep(l.r * 0.8, l.r * 1.6, d);
-      h = lerp(h, padHeights.get(l.id), t);
-    }
-  }
+function analyticHeight(x, z) {
+  let h = sculpted(x, z);
   const rd = roadDistance(x, z);
-  if (rd < 11) {
-    const t = 1 - smoothstep(4.5, 11, rd);
-    const avg = (rawHeight(x + 6, z) + rawHeight(x - 6, z) + rawHeight(x, z + 6) + rawHeight(x, z - 6)) * 0.25;
-    let target = lerp(h, avg, 0.7);
-    if (target < 1.6) target = 1.6;
-    if (!inCanyonGap(x, z)) h = lerp(h, target, t * 0.85);
+  if (rd >= 12 || inCanyonGap(x, z)) return h;
+  const e = 7;
+  let target = (h + sculpted(x + e, z) + sculpted(x - e, z) + sculpted(x, z + e) + sculpted(x, z - e)) / 5;
+  if (inMere(x, z, 1.12)) {
+    // raised causeways carry the three lake roads out to the standing stones
+    target = Math.max(target, MERE.level + 1.3);
+    return lerp(h, target, 1 - smoothstep(3.6, 8.5, rd));
   }
-  return h;
+  target = Math.max(target, 1.9);
+  return lerp(h, target, (1 - smoothstep(4.5, 12, rd)) * 0.92);
 }
 
-export function normalAt(x, z, e = 1.0) {
-  const hl = heightAt(x - e, z), hr = heightAt(x + e, z);
-  const hd = heightAt(x, z - e), hu = heightAt(x, z + e);
-  return new THREE.Vector3(hl - hr, 2 * e, hd - hu).normalize();
+// ------------------------------------------------------------------ height grid
+export const GRID_CELLS = 400;
+export const GRID_STEP = (WORLD_HALF * 2) / GRID_CELLS;
+const STRIDE = GRID_CELLS + 1;
+export const heights = new Float32Array(STRIDE * STRIDE);
+for (let j = 0; j <= GRID_CELLS; j++) {
+  for (let i = 0; i <= GRID_CELLS; i++) {
+    heights[j * STRIDE + i] = analyticHeight(i * GRID_STEP - WORLD_HALF, j * GRID_STEP - WORLD_HALF);
+  }
 }
-export function slopeAt(x, z) { return 1 - normalAt(x, z).y; }
+
+// Height of the rendered triangle under (x, z).
+export function heightAt(x, z) {
+  const gx = clamp((x + WORLD_HALF) / GRID_STEP, 0, GRID_CELLS - 0.0001);
+  const gz = clamp((z + WORLD_HALF) / GRID_STEP, 0, GRID_CELLS - 0.0001);
+  const i = Math.floor(gx), j = Math.floor(gz);
+  const fx = gx - i, fz = gz - j;
+  const o = j * STRIDE + i;
+  if (fx + fz <= 1) {
+    const a = heights[o];
+    return a + (heights[o + 1] - a) * fx + (heights[o + STRIDE] - a) * fz;
+  }
+  const c = heights[o + STRIDE + 1];
+  return c + (heights[o + STRIDE] - c) * (1 - fx) + (heights[o + 1] - c) * (1 - fz);
+}
+
+export function normalAt(x, z, e = 1.6, out = new THREE.Vector3()) {
+  return out.set(heightAt(x - e, z) - heightAt(x + e, z), 2 * e, heightAt(x, z - e) - heightAt(x, z + e)).normalize();
+}
+const slopeTmp = new THREE.Vector3();
+export function slopeAt(x, z) { return 1 - normalAt(x, z, 1.6, slopeTmp).y; }
 export function moistureAt(x, z) { return nMoist.fbm(x * 0.004 + 5, z * 0.004 - 3, 3) * 0.5 + 0.5; }
-export function isRoad(x, z) { return roadDistance(x, z) < 3.6 && heightAt(x, z) > 1.0; }
-
-// Suspension bridge deck across the canyon, along z = CANYON.z.
-export const BRIDGE = { x0: CANYON.x0 - 8, x1: CANYON.x1 + 8, z: CANYON.z, halfWidth: 4.2, y: 0 };
-BRIDGE.y = Math.max(heightAt(BRIDGE.x0 - 4, BRIDGE.z), heightAt(BRIDGE.x1 + 4, BRIDGE.z), 9);
 
 export function onBridge(x, z) {
-  return x > BRIDGE.x0 && x < BRIDGE.x1 && Math.abs(z - BRIDGE.z) < BRIDGE.halfWidth;
+  return Math.abs(x - BRIDGE.x) < BRIDGE.halfWidth && z > BRIDGE.z0 && z < BRIDGE.z1;
+}
+// The harbour pier is a second walkable deck over water.
+export const PIER = { x: 34, halfWidth: 2.7, z0: 360, z1: 401, y: 2.5 };
+export function onPier(x, z) {
+  return Math.abs(x - PIER.x) < PIER.halfWidth && z > PIER.z0 && z < PIER.z1;
 }
 
 export function groundHeight(x, z) {
   if (onBridge(x, z)) return BRIDGE.y;
-  return heightAt(x, z);
+  const h = heightAt(x, z);
+  return onPier(x, z) ? Math.max(h, PIER.y) : h;
 }
+export const isRoad = (x, z) => onBridge(x, z) || (roadDistance(x, z) < 3.8 && heightAt(x, z) > 1.0);
 
-const C = {
-  deepSand: new THREE.Color('#b9a06e'),
-  sand: new THREE.Color('#e2cf9c'),
-  grass: new THREE.Color('#6f9a45'),
-  grassDry: new THREE.Color('#a3a454'),
-  meadow: new THREE.Color('#7fae4c'),
-  forest: new THREE.Color('#4b7a38'),
-  road: new THREE.Color('#b89b6c'),
-  roadEdge: new THREE.Color('#9c8258'),
-  rock: new THREE.Color('#8b8378'),
-  rockDark: new THREE.Color('#6a645c'),
-  highland: new THREE.Color('#9a9270'),
-  snow: new THREE.Color('#e8e6df'),
-  seabed: new THREE.Color('#5d6f62'),
-  canyonFloor: new THREE.Color('#a8704c'),
-  canyonWall: new THREE.Color('#b5653f'),
-};
+// Surface of whatever water could cover this point (the lake or the sea).
+export function waterLevelAt(x, z) {
+  return inMere(x, z, 1.15) ? MERE.level : SEA_LEVEL - 0.15;
+}
+// How far the walkable floor lies under water: positive means wading, above ~1 is too deep.
+export function wadeDepth(x, z) { return waterLevelAt(x, z) - groundHeight(x, z); }
 
 export function biomeName(x, z) {
+  if (onBridge(x, z)) return 'Red Canyon';
+  if (onPier(x, z)) return 'Harbor Cove';
+  if (inMere(x, z, 1.05)) return 'Hollowmere';
   const h = heightAt(x, z);
-  if (h < 0.6) return 'Open Sea';
-  if (Math.hypot(x - MERE.x, z - MERE.z) < MERE.r * 0.9) return 'Hollowmere';
-  if (h < 2.6) return 'Shore';
-  if (x > 230 && z > -120 && z < 160) return 'Red Canyon';
+  if (h < 0.4) return 'Open Sea';
+  if (x > 225 && z > -110 && z < 150) return 'Red Canyon';
+  if (h < 3.0) return 'Shore';
   if (z < -230) return 'Northern Highlands';
-  if (x < -200) return 'Western Cliffs';
+  if (x < -230) return 'Western Cliffs';
   if (moistureAt(x, z) > 0.55) return 'Whisperwood';
   return 'Sunmeadow';
 }
 
+// ------------------------------------------------------------------ colour
+const C = {};
+for (const [name, hex] of Object.entries({
+  deepSand: '#a8905f', sand: '#e0c88f', wetSand: '#9c8258', seabed: '#4d6a62',
+  grass: '#6d9b3f', meadow: '#86b043', dry: '#b9a950', forest: '#416f33', highland: '#8b8a5a', heather: '#8a6a86',
+  rock: '#8f867a', rockDark: '#655f5a', snow: '#eceae6',
+  road: '#b8976a', roadEdge: '#8f7a4c',
+  strataA: '#c4633a', strataB: '#a34c30', strataC: '#dc9160', canyonFloor: '#b57a50',
+})) C[name] = new THREE.Color(hex);
+const strata = new THREE.Color();
+
+function canyonInfluence(x, z) {
+  const across = 1 - smoothstep(CANYON.halfWidth * 1.0, CANYON.halfWidth * 2.6, Math.abs(z - CANYON.z));
+  return across * smoothstep(CANYON.x0 - 70, CANYON.x0 + 10, x);
+}
+
 export function terrainColor(x, z, h, slope, out) {
   const m = moistureAt(x, z);
-  if (h < -0.4) out.copy(C.seabed).lerp(C.deepSand, smoothstep(-6, -0.4, h));
-  else if (h < 2.4) out.copy(C.deepSand).lerp(C.sand, smoothstep(-0.4, 1.6, h));
-  else {
-    out.copy(C.grass).lerp(C.meadow, m);
-    out.lerp(C.forest, smoothstep(0.55, 0.8, m) * 0.7);
-    out.lerp(C.grassDry, smoothstep(0.25, 0.5, 1 - m) * 0.6);
-    out.lerp(C.highland, smoothstep(34, 58, h) * 0.8);
-    out.lerp(C.snow, smoothstep(62, 76, h));
-    out.lerp(C.sand, 1 - smoothstep(2.4, 4.2, h));
+  const lake = inMere(x, z, 1.15) ? MERE.level : 0;
+  const above = h - lake;
+  out.copy(C.grass).lerp(C.meadow, smoothstep(0.3, 0.6, m));
+  out.lerp(C.dry, smoothstep(0.48, 0.24, m) * 0.75);
+  out.lerp(C.forest, smoothstep(0.52, 0.76, m) * 0.8);
+  out.lerp(C.highland, smoothstep(36, 58, h) * 0.8);
+  out.lerp(C.heather, smoothstep(40, 56, h) * smoothstep(0.05, 0.35, nDetail.noise(x * 0.025, z * 0.025)) * 0.55);
+  out.lerp(C.snow, smoothstep(76, 88, h + nDetail.noise(x * 0.06, z * 0.06) * 6));
+  const canyon = canyonInfluence(x, z);
+  if (canyon > 0) out.lerp(C.canyonFloor, canyon * 0.7);
+
+  const rockAmt = smoothstep(0.24, 0.48, slope) * smoothstep(0.6, 2.6, above);
+  out.lerp(h > 44 ? C.rockDark : C.rock, rockAmt * (1 - canyon));
+  if (canyon > 0) {
+    const band = Math.sin(h * 1.55 + nDetail.noise(x * 0.03, z * 0.03) * 2.2);
+    strata.copy(C.strataA).lerp(band > 0 ? C.strataC : C.strataB, Math.abs(band) * 0.8);
+    out.lerp(strata, canyon * smoothstep(0.08, 0.35, slope));
   }
-  if (x > CANYON.x0 - 30 && x < CANYON.x1 + 60 && Math.abs(z - CANYON.z) < 60) {
-    const wall = smoothstep(0.25, 0.6, slope);
-    out.lerp(C.canyonWall, wall * 0.85);
-    if (h < 5 && Math.abs(z - CANYON.z) < CANYON.halfWidth) out.lerp(C.canyonFloor, 0.6);
-  }
-  const rockAmt = smoothstep(0.28, 0.55, slope) * smoothstep(1.0, 3.0, h);
-  out.lerp(h > 40 ? C.rockDark : C.rock, rockAmt);
+  // beaches: dry sand, a wet line, then the seabed
+  const beach = lake ? 1.0 : 3.4;
+  out.lerp(C.sand, 1 - smoothstep(beach * 0.55, beach * 1.15, above));
+  out.lerp(C.wetSand, 1 - smoothstep(0.1, 0.9, above));
+  out.lerp(C.seabed, smoothstep(-0.8, -6, above) * 0.9);
+
   const rd = roadDistance(x, z);
-  if (rd < 6.5 && h > 1.2 && !inCanyonGap(x, z)) {
-    const core = 1 - smoothstep(2.6, 4.0, rd);
-    const edge = (1 - smoothstep(4.0, 6.2, rd)) * 0.6;
-    out.lerp(C.roadEdge, edge * (1 - core));
-    out.lerp(C.road, core);
+  if (rd < 7 && above > 0.8 && !inCanyonGap(x, z)) {
+    out.lerp(C.roadEdge, (1 - smoothstep(4.0, 6.6, rd)) * 0.7);
+    out.lerp(C.road, 1 - smoothstep(2.6, 4.2, rd));
   }
-  const v = nDetail.noise(x * 0.08, z * 0.08) * 0.05 + nDetail.noise(x * 0.3, z * 0.3) * 0.025;
-  out.offsetHSL(0, 0, v);
-  return out;
+  const v = nDetail.noise(x * 0.05, z * 0.05) * 0.045 + nDetail.noise(x * 0.3, z * 0.3) * 0.025;
+  return out.offsetHSL(0, 0, v);
 }
 
-export function buildTerrainMesh() {
-  const seg = 320;
-  const geo = new THREE.PlaneGeometry(WORLD_HALF * 2, WORLD_HALF * 2, seg, seg);
-  geo.rotateX(-Math.PI / 2);
-  const pos = geo.attributes.position;
-  const colors = new Float32Array(pos.count * 3);
-  const tmp = new THREE.Color();
-  for (let i = 0; i < pos.count; i++) pos.setY(i, heightAt(pos.getX(i), pos.getZ(i)));
-  geo.computeVertexNormals();
-  const nrm = geo.attributes.normal;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), z = pos.getZ(i), h = pos.getY(i);
-    terrainColor(x, z, h, 1 - nrm.getY(i), tmp);
-    colors[i * 3] = tmp.r; colors[i * 3 + 1] = tmp.g; colors[i * 3 + 2] = tmp.b;
-  }
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  // Splat weights for the photographic PBR detail layers: grass, dirt road, sand, rock.
-  const splat = new Float32Array(pos.count * 4);
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), z = pos.getZ(i), h = pos.getY(i);
-    const slope = 1 - nrm.getY(i);
-    let sand = 1 - smoothstep(1.6, 4.0, h);
-    if (h < -0.6) sand = 1;
-    let rock = smoothstep(0.22, 0.5, slope);
-    if (x > CANYON.x0 - 30 && x < CANYON.x1 + 60 && Math.abs(z - CANYON.z) < 60) rock = Math.max(rock, smoothstep(0.15, 0.45, slope));
-    const rd = roadDistance(x, z);
-    let dirt = (rd < 6.5 && h > 1.2 && !inCanyonGap(x, z)) ? 1 - smoothstep(3.2, 6.2, rd) : 0;
-    dirt *= 1 - sand;
-    rock *= 1 - sand * 0.5;
-    let grass = Math.max(0, 1 - sand - rock - dirt);
-    const sum = grass + dirt + sand + rock || 1;
-    splat[i * 4] = grass / sum; splat[i * 4 + 1] = dirt / sum; splat[i * 4 + 2] = sand / sum; splat[i * 4 + 3] = rock / sum;
-  }
-  geo.setAttribute('splat', new THREE.BufferAttribute(splat, 4));
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0.0 });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.receiveShadow = true;
-  mesh.name = 'terrain';
-  return mesh;
+// Hollows read a little darker and crests lighter: cheap baked ambient occlusion.
+function cavity(i, j) {
+  const at = (a, b) => heights[clamp(b, 0, GRID_CELLS) * STRIDE + clamp(a, 0, GRID_CELLS)];
+  const ring = (at(i - 3, j) + at(i + 3, j) + at(i, j - 3) + at(i, j + 3)) / 4;
+  return clamp(1 - (ring - at(i, j)) * 0.07, 0.62, 1.14);
 }
 
-export function buildSea() {
-  const geo = new THREE.PlaneGeometry(6000, 6000, 120, 120);
-  geo.rotateX(-Math.PI / 2);
-  const mat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color('#1f6f8b'), roughness: 0.18, metalness: 0.05, transparent: true, opacity: 0.9,
-  });
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = { value: 0 };
-    mat.userData.shader = shader;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime; varying vec3 vWPos;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        float w = sin(position.x * 0.045 + uTime * 1.1) * 0.35 + sin(position.z * 0.06 - uTime * 0.8) * 0.28
-                + sin((position.x + position.z) * 0.11 + uTime * 1.7) * 0.12;
-        transformed.y += w;
-        vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime; varying vec3 vWPos;')
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        float rip = sin(vWPos.x * 0.35 + uTime * 1.3) * sin(vWPos.z * 0.31 - uTime) * 0.5 + 0.5;
-        float rip2 = sin(vWPos.x * 0.9 - vWPos.z * 0.7 + uTime * 2.1) * 0.5 + 0.5;
-        diffuseColor.rgb *= 0.9 + 0.12 * rip + 0.05 * rip2;
-        vec3 V = normalize(cameraPosition - vWPos);
-        float fres = pow(1.0 - max(dot(V, vec3(0.0, 1.0, 0.0)), 0.0), 3.0);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.78, 0.9), fres * 0.55);
-        float spark = pow(rip * rip2, 6.0) * 0.35;
-        diffuseColor.rgb += spark;`);
+// Splat weights for the photographic detail layers: grass, dirt road, sand, rock.
+function splatWeights(x, z, h, slope, out, o) {
+  const above = h - (inMere(x, z, 1.15) ? MERE.level : 0);
+  const sand = 1 - smoothstep(1.4, inMere(x, z, 1.15) ? 1.8 : 4.0, above);
+  const canyon = canyonInfluence(x, z);
+  let rock = smoothstep(0.2 - canyon * 0.12, 0.46 - canyon * 0.16, slope) * (1 - sand * 0.6);
+  rock = Math.max(rock, smoothstep(66, 80, h) * 0.6);
+  const rd = roadDistance(x, z);
+  let dirt = rd < 7 && above > 0.8 && !inCanyonGap(x, z) ? 1 - smoothstep(3.0, 6.0, rd) : 0;
+  dirt = Math.max(dirt * (1 - sand * 0.7), canyon * 0.6 * (1 - rock));
+  const grass = Math.max(0, 1 - sand - rock - dirt);
+  const sum = grass + dirt + sand + rock || 1;
+  out[o] = grass / sum; out[o + 1] = dirt / sum; out[o + 2] = sand / sum; out[o + 3] = rock / sum;
+}
+
+// Terrain is split into frustum-culled chunks that share a single set of vertex buffers.
+export function buildTerrain(material) {
+  const count = STRIDE * STRIDE;
+  const pos = new Float32Array(count * 3), nrm = new Float32Array(count * 3);
+  const col = new Float32Array(count * 3), splat = new Float32Array(count * 4);
+  const tmp = new THREE.Color(), n = new THREE.Vector3();
+  for (let j = 0; j <= GRID_CELLS; j++) for (let i = 0; i <= GRID_CELLS; i++) {
+    const o = j * STRIDE + i;
+    const x = i * GRID_STEP - WORLD_HALF, z = j * GRID_STEP - WORLD_HALF, h = heights[o];
+    pos[o * 3] = x; pos[o * 3 + 1] = h; pos[o * 3 + 2] = z;
+    normalAt(x, z, GRID_STEP, n);
+    nrm[o * 3] = n.x; nrm[o * 3 + 1] = n.y; nrm[o * 3 + 2] = n.z;
+    terrainColor(x, z, h, 1 - n.y, tmp).multiplyScalar(cavity(i, j));
+    col[o * 3] = tmp.r; col[o * 3 + 1] = tmp.g; col[o * 3 + 2] = tmp.b;
+    splatWeights(x, z, h, 1 - n.y, splat, o * 4);
+  }
+  const attributes = {
+    position: new THREE.BufferAttribute(pos, 3), normal: new THREE.BufferAttribute(nrm, 3),
+    color: new THREE.BufferAttribute(col, 3), splat: new THREE.BufferAttribute(splat, 4),
   };
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.y = SEA_LEVEL - 0.15;
-  mesh.name = 'sea';
-  return mesh;
-}
-
-// Lake surface for the central mere.
-export function buildMere() {
-  const geo = new THREE.CircleGeometry(MERE.r * 1.05, 64);
-  geo.rotateX(-Math.PI / 2);
-  geo.scale(1, 1, 0.8);
-  const mat = new THREE.MeshStandardMaterial({ color: '#2a7f96', roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.88 });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.set(MERE.x, 0.6, MERE.z);
-  mesh.name = 'mere';
-  return mesh;
-}
-
-export function mapColor(x, z, out) {
-  const h = heightAt(x, z);
-  if (h < SEA_LEVEL - 0.2) {
-    const t = saturate((-h) / 12);
-    out.setRGB(lerp(0.30, 0.10, t), lerp(0.62, 0.30, t), lerp(0.78, 0.52, t));
-    return out;
+  const group = new THREE.Group();
+  group.name = 'terrain';
+  const chunk = 40;
+  for (let cj = 0; cj < GRID_CELLS; cj += chunk) for (let ci = 0; ci < GRID_CELLS; ci += chunk) {
+    const index = [];
+    let lo = Infinity, hi = -Infinity;
+    for (let j = cj; j < cj + chunk; j++) for (let i = ci; i < ci + chunk; i++) {
+      const a = j * STRIDE + i, b = a + STRIDE, c = b + 1, d = a + 1;
+      index.push(a, b, d, b, c, d);
+      lo = Math.min(lo, heights[a]); hi = Math.max(hi, heights[a]);
+    }
+    if (hi < -9) continue; // featureless deep seabed is hidden by the water
+    const geo = new THREE.BufferGeometry();
+    for (const [k, v] of Object.entries(attributes)) geo.setAttribute(k, v);
+    geo.setIndex(index);
+    const half = (chunk * GRID_STEP) / 2;
+    const centre = new THREE.Vector3((ci * GRID_STEP - WORLD_HALF) + half, (lo + hi) / 2, (cj * GRID_STEP - WORLD_HALF) + half);
+    geo.boundingSphere = new THREE.Sphere(centre, Math.hypot(half, half, (hi - lo) / 2) + 3);
+    const mesh = new THREE.Mesh(geo, material);
+    mesh.receiveShadow = true;
+    mesh.castShadow = hi > 30;
+    group.add(mesh);
   }
-  terrainColor(x, z, h, slopeAt(x, z), out);
-  const n = normalAt(x, z, 2);
-  const shade = clamp(0.78 + 0.5 * (n.x * -0.5 + n.z * -0.5), 0.55, 1.2);
-  out.multiplyScalar(shade);
-  if (onBridge(x, z)) out.set('#c8a26a');
-  return out;
+  return group;
 }
 
-export { padHeights };
+// Height map as a filterable texture, used by the water shader for depth tint and shoreline foam.
+export function buildHeightTexture() {
+  const data = new Uint16Array(heights.length);
+  for (let i = 0; i < heights.length; i++) data[i] = THREE.DataUtils.toHalfFloat(heights[i]);
+  const tex = new THREE.DataTexture(data, STRIDE, STRIDE, THREE.RedFormat, THREE.HalfFloatType);
+  tex.magFilter = tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}

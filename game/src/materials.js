@@ -1,36 +1,30 @@
-// materials.js — photographic CC0 PBR detail (Poly Haven) layered over the
-// procedural biome colours: terrain splat blending, landmark surface textures,
-// and the sunset HDRI used for image-based lighting.
+// materials.js — photographic CC0 PBR detail (Poly Haven) for the ground, a shared palette of
+// architecture materials, and the sunset HDRI used for image-based lighting.
 import * as THREE from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 
 const TEX = './assets/textures/';
+const TEXTURES = {
+  grass: 'leafy_grass', dry: 'sparse_grass', dirt: 'stony_dirt_path', sand: 'damp_beach_sand',
+  rock: 'cliff_side', moss: 'mossy_rock', planks: 'weathered_planks', roof: 'clay_roof_tiles_02',
+};
 
-function load(loader, name, srgb) {
-  const t = loader.load(TEX + name);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 8;
-  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-export async function loadTextures() {
+export async function loadTextures(onProgress = () => {}) {
   const loader = new THREE.TextureLoader();
-  const names = {
-    grass: 'leafy_grass', dry: 'sparse_grass', dirt: 'stony_dirt_path', sand: 'damp_beach_sand',
-    rock: 'cliff_side', mossrock: 'mossy_rock', planks: 'weathered_planks', roof: 'clay_roof_tiles_02',
-  };
   const out = {};
-  for (const [k, n] of Object.entries(names)) {
-    out[k] = load(loader, `${n}_diff.jpg`, true);
-    out[k + 'N'] = load(loader, `${n}_nor.jpg`, false);
+  const jobs = [];
+  for (const [key, file] of Object.entries(TEXTURES)) {
+    for (const [suffix, map, srgb] of [['', 'diff', true], ['N', 'nor', false]]) {
+      jobs.push(loader.loadAsync(`${TEX}${file}_${map}.jpg`).then((t) => {
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.anisotropy = 8;
+        if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+        out[key + suffix] = t;
+      }));
+    }
   }
-  // wait until every texture has decoded so the first frame is complete
-  await Promise.all(Object.values(out).map((t) => new Promise((res) => {
-    if (t.image && t.image.width) return res();
-    const iv = setInterval(() => { if (t.image && t.image.width) { clearInterval(iv); res(); } }, 30);
-    setTimeout(() => { clearInterval(iv); res(); }, 8000);
-  })));
+  let done = 0;
+  await Promise.all(jobs.map((j) => j.then(() => onProgress(++done / jobs.length))));
   return out;
 }
 
@@ -39,116 +33,123 @@ export async function loadEnvironment(renderer, scene) {
     const hdr = await new HDRLoader().loadAsync(TEX + 'sunset_1k.hdr');
     hdr.mapping = THREE.EquirectangularReflectionMapping;
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const env = pmrem.fromEquirectangular(hdr).texture;
-    scene.environment = env;
-    scene.environmentIntensity = 0.55;
+    scene.environment = pmrem.fromEquirectangular(hdr).texture;
     hdr.dispose();
     pmrem.dispose();
-    return env;
-  } catch (e) {
-    return null;
+  } catch (error) {
+    // the hemisphere light alone still gives a complete picture
+    console.info('Environment lighting unavailable', error);
   }
 }
 
-// Terrain: blend four detail textures by the splat attribute, modulate the
-// vertex biome colour, and add normal detail with distance fade.
-export function applyTerrainDetail(mesh, tex) {
-  const mat = mesh.material;
+// Ground: four photographic layers blended by the splat attribute. The photos contribute grain and
+// contrast while the vertex colours keep control of the biome palette.
+export function terrainMaterial(tex) {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0 });
   mat.onBeforeCompile = (shader) => {
-    shader.uniforms.tGrass = { value: tex.grass };
-    shader.uniforms.tDirt = { value: tex.dirt };
-    shader.uniforms.tSand = { value: tex.sand };
-    shader.uniforms.tRock = { value: tex.rock };
-    shader.uniforms.tGrassN = { value: tex.grassN };
-    shader.uniforms.tDirtN = { value: tex.dirtN };
-    shader.uniforms.tRockN = { value: tex.rockN };
+    const maps = { tGrass: tex.grass, tDry: tex.dry, tDirt: tex.dirt, tSand: tex.sand, tRock: tex.rock, tGrassN: tex.grassN, tDirtN: tex.dirtN, tRockN: tex.rockN };
+    for (const [name, value] of Object.entries(maps)) shader.uniforms[name] = { value };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 splat; varying vec4 vSplat; varying vec3 vTerrPos; varying vec3 vTerrN;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vSplat = splat; vTerrPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vTerrN = normalize(normalMatrix * normal);');
+      .replace('#include <common>', `#include <common>
+attribute vec4 splat;
+varying vec4 vSplat;
+varying vec3 vGround;
+varying vec3 vGroundN;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+vSplat = splat;
+vGround = transformed;
+vGroundN = normal;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
-uniform sampler2D tGrass; uniform sampler2D tDirt; uniform sampler2D tSand; uniform sampler2D tRock;
-uniform sampler2D tGrassN; uniform sampler2D tDirtN; uniform sampler2D tRockN;
-varying vec4 vSplat; varying vec3 vTerrPos; varying vec3 vTerrN;
-vec3 triSample(sampler2D t, vec3 p, vec3 n, float s) {
-  vec3 an = abs(n); an /= (an.x + an.y + an.z);
-  return texture2D(t, p.zy * s).rgb * an.x + texture2D(t, p.xz * s).rgb * an.y + texture2D(t, p.xy * s).rgb * an.z;
+uniform sampler2D tGrass, tDry, tDirt, tSand, tRock, tGrassN, tDirtN, tRockN;
+varying vec4 vSplat;
+varying vec3 vGround;
+varying vec3 vGroundN;
+float gHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float gNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(gHash(i), gHash(i + vec2(1.0, 0.0)), f.x), mix(gHash(i + vec2(0.0, 1.0)), gHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+vec3 cliffSample(sampler2D t, float s) {
+  vec3 w = pow(abs(normalize(vGroundN)), vec3(3.0));
+  w /= w.x + w.y + w.z;
+  return texture2D(t, vGround.zy * s).rgb * w.x + texture2D(t, vGround.xz * s).rgb * w.y + texture2D(t, vGround.xy * s).rgb * w.z;
 }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 {
-  float dist = length(cameraPosition - vTerrPos);
-  float fade = 1.0 - smoothstep(120.0, 520.0, dist);
-  vec3 n = normalize(vTerrN);
-  vec3 g = triSample(tGrass, vTerrPos, n, 0.22);
-  vec3 g2 = texture2D(tGrass, vTerrPos.xz * 0.031).rgb;
-  g = mix(g, g * 0.55 + g2 * 0.45, 0.5);
-  vec3 d = texture2D(tDirt, vTerrPos.xz * 0.16).rgb;
-  vec3 s = texture2D(tSand, vTerrPos.xz * 0.14).rgb;
-  vec3 r = triSample(tRock, vTerrPos, n, 0.09);
-  vec3 detail = g * vSplat.x + d * vSplat.y + s * vSplat.z + r * vSplat.w;
-  // normalise detail luminance so biome tint stays in control
-  float lum = dot(detail, vec3(0.299, 0.587, 0.114));
-  vec3 modulate = detail / max(lum, 0.02);
-  modulate = mix(vec3(1.0), modulate, 0.85);
-  float shade = mix(1.0, 0.45 + lum * 2.0, 0.75);
-  vec3 tinted = diffuseColor.rgb * modulate * shade;
-  // let photographic colour show through on roads, sand and rock
-  vec3 photo = mix(diffuseColor.rgb, detail * 1.25, 0.8);
-  float photoW = clamp(vSplat.y * 0.85 + vSplat.z * 0.7 + vSplat.w * 0.7, 0.0, 0.85);
-  vec3 result = mix(tinted, photo, photoW);
-  diffuseColor.rgb = mix(diffuseColor.rgb, result, 0.55 + 0.45 * fade);
+  vec2 g = vGround.xz;
+  float dist = length(vViewPosition);
+  // two scales of the same photo hide the tiling
+  float patches = gNoise(g * 0.045);
+  vec3 lawn = mix(texture2D(tGrass, g * 0.24).rgb, texture2D(tGrass, g.yx * 0.067).rgb, 0.4);
+  vec3 straw = texture2D(tDry, g * 0.19).rgb;
+  vec3 grass = mix(lawn, straw, smoothstep(0.45, 0.8, patches) * 0.6);
+  vec3 dirt = mix(texture2D(tDirt, g * 0.17).rgb, texture2D(tDirt, g.yx * 0.05).rgb, 0.3);
+  vec3 sand = texture2D(tSand, g * 0.13).rgb;
+  vec3 rock = mix(cliffSample(tRock, 0.085), cliffSample(tRock, 0.021), 0.35);
+  // let stones and gravel poke through at the borders between layers
+  vec4 w = vSplat;
+  float grain = gNoise(g * 1.7) - 0.5;
+  w.y = clamp(w.y + grain * 0.55 * w.y * (1.0 - w.y) * 4.0, 0.0, 1.0);
+  w.w = clamp(w.w + grain * 0.5 * w.w * (1.0 - w.w) * 4.0, 0.0, 1.0);
+  w /= w.x + w.y + w.z + w.w;
+  vec3 photo = grass * w.x + dirt * w.y + sand * w.z + rock * w.w;
+  const vec3 LUMA = vec3(0.299, 0.587, 0.114);
+  // average brightness of each source photo, so only the deviation modulates the palette
+  float mean = dot(vec4(0.105, 0.20, 0.30, 0.17), w);
+  float contrast = clamp(dot(photo, LUMA) / mean, 0.25, 2.2);
+  float detail = mix(0.85, 0.35, smoothstep(60.0, 420.0, dist));
+  vec3 chroma = photo / max(dot(photo, LUMA), 0.02);
+  vec3 hue = mix(vec3(1.0), chroma, 0.22 + 0.2 * (w.y + w.w));
+  float macro = 0.88 + 0.24 * gNoise(g * 0.018 + 7.0);
+  diffuseColor.rgb *= mix(1.0, contrast, detail) * hue * macro;
 }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 {
-  float dist = length(cameraPosition - vTerrPos);
-  float fade = 1.0 - smoothstep(40.0, 260.0, dist);
-  vec3 nDet = texture2D(tGrassN, vTerrPos.xz * 0.22).xyz * vSplat.x
-            + texture2D(tDirtN, vTerrPos.xz * 0.16).xyz * vSplat.y
-            + texture2D(tGrassN, vTerrPos.xz * 0.14).xyz * vSplat.z
-            + texture2D(tRockN, vTerrPos.xz * 0.09).xyz * vSplat.w;
-  nDet = nDet * 2.0 - 1.0;
-  normal = normalize(normal + vec3(nDet.x, nDet.y, 0.0) * 0.35 * fade);
-}`);
+  float fade = 1.0 - smoothstep(25.0, 170.0, length(vViewPosition));
+  if (fade > 0.0) {
+    vec3 bumps = texture2D(tGrassN, vGround.xz * 0.24).xyz * (vSplat.x + vSplat.z * 0.5)
+      + texture2D(tDirtN, vGround.xz * 0.17).xyz * (vSplat.y + vSplat.z * 0.5)
+      + cliffSample(tRockN, 0.085) * vSplat.w;
+    bumps = bumps * 2.0 - 1.0;
+    vec3 tilt = vec3(bumps.x, 0.0, -bumps.y) * (0.55 + vSplat.w * 0.5) * fade;
+    normal = normalize(normal + mat3(viewMatrix) * tilt);
+  }
+}`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+roughnessFactor = mix(roughnessFactor, 0.42, vSplat.z * (1.0 - smoothstep(0.1, 0.9, vGround.y)));`);
   };
-  mat.customProgramCacheKey = () => 'terrain-splat-v1';
-  mat.needsUpdate = true;
+  return mat;
 }
 
-// Apply a repeating photo texture to meshes whose material colour matches a predicate.
-export function textureLandmarks(root, tex) {
-  root.traverse((o) => {
-    if (!o.isMesh || !o.material || !o.material.color) return;
-    const m = o.material;
-    const c = m.color;
-    const geo = o.geometry;
-    const isBox = geo.type === 'BoxGeometry';
-    // roofs: reddish / brown roof colours get clay tiles
-    const hex = c.getHexString();
-    if (['8e3b2f', '6b3e2a', '7a3b2e', '4b3b2a', '3f5d73'].includes(hex)) {
-      m.map = tex.roof; m.normalMap = tex.roofN; m.normalScale = new THREE.Vector2(0.8, 0.8);
-      if (hex === '3f5d73' || hex === '4b3b2a') m.color.set('#b9b1a6');
-      else m.color.set('#f0d8cc');
-    } else if (['7a5a38', '8a6239', '8a6a45'].includes(hex) && isBox) {
-      m.map = tex.planks; m.normalMap = tex.planksN;
-      m.color.set('#e8dcc8');
-    } else if (['9b9186', '7d746a', '8f8a80', '8d8278', '8d867c'].includes(hex)) {
-      m.map = tex.mossrock; m.normalMap = tex.mossrockN;
-      m.color.set('#e0dcd2');
-    } else if (['d9c7a3', 'c9b48e', 'e2d3b0', 'bfa77f', '9a8464', 'e6dcc6', 'e8dcc2', 'd6c4a0'].includes(hex)) {
-      m.map = tex.planks;
-      m.color.multiplyScalar(1.25);
+// Architecture palette. Every entry uses vertex colours so the builder can vary each plank and stone.
+export class MaterialLibrary {
+  constructor(tex) {
+    const std = (o) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, ...o });
+    const photo = (key, color, o = {}) => std({ map: tex[key], normalMap: tex[key + 'N'], color, ...o });
+    const plaster = (color) => std({ color, normalMap: tex.sandN, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.95 });
+    this.entries = {
+      cream: plaster('#efe2c4'), rose: plaster('#dba78a'), sky: plaster('#a9c3c6'), ochre: plaster('#dcb469'), white: plaster('#f4efe6'), red: plaster('#b8392c'),
+      planks: photo('planks', '#e6d3b4'), timber: photo('planks', '#8b6a4a'), dark: photo('planks', '#5b4636'), painted: photo('planks', '#7fa3a0'),
+      clay: photo('roof', '#f0a688'), slate: photo('roof', '#8d9fb0'), thatch: photo('dry', '#f2cf7f', { roughness: 1 }),
+      stone: photo('moss', '#d9d2c4', { roughness: 0.95 }), granite: photo('rock', '#c9c3bb', { roughness: 0.95 }), mossy: photo('moss', '#a9bd80', { roughness: 1 }),
+      iron: std({ color: '#3b4148', metalness: 0.65, roughness: 0.5 }), steel: std({ color: '#b4bec6', metalness: 0.75, roughness: 0.34 }),
+      brass: std({ color: '#d2a04a', metalness: 0.8, roughness: 0.32 }), rope: std({ color: '#b3905e', roughness: 1 }),
+      canvas: std({ color: '#f1e6cc', roughness: 0.95, side: THREE.DoubleSide }), banner: std({ color: '#cf4a2a', roughness: 0.9, side: THREE.DoubleSide }),
+      teal: std({ color: '#2f7f86', roughness: 0.7 }), hay: photo('dry', '#ffd56b', { roughness: 1 }), leaf: std({ color: '#5f8f3c', roughness: 1 }), petal: std({ color: '#ffffff', roughness: 0.9 }),
+      solar: std({ color: '#1b3a72', metalness: 0.55, roughness: 0.2 }), enamel: std({ color: '#e7ecee', metalness: 0.15, roughness: 0.35 }),
+      window: std({ color: '#ffd891', emissive: '#ff9f3a', emissiveIntensity: 0.6, roughness: 0.4 }),
+      glass: std({ color: '#cfe6ee', transparent: true, opacity: 0.32, roughness: 0.08, metalness: 0.2, depthWrite: false }),
+    };
+  }
+  get(key) {
+    if (!this.entries[key]) {
+      if (!key.startsWith('#')) throw new Error(`unknown material ${key}`);
+      this.entries[key] = new THREE.MeshStandardMaterial({ color: key, vertexColors: true, roughness: 0.8 });
     }
-    if (m.map) {
-      // box UVs are 0..1 per face; scale by world size for consistent texel density
-      const p = o.geometry.parameters || {};
-      const sx = Math.max(p.width || 2, p.depth || 2, 1) / 2.5;
-      const sy = Math.max(p.height || 2, p.depth || 2, 1) / 2.5;
-      if (isBox && !m.userData.clonedMap) {
-        m.map = m.map.clone(); m.map.repeat.set(Math.max(1, sx), Math.max(1, sy)); m.map.needsUpdate = true;
-        if (m.normalMap) { m.normalMap = m.normalMap.clone(); m.normalMap.repeat.copy(m.map.repeat); m.normalMap.needsUpdate = true; }
-        m.userData.clonedMap = true;
-      }
-    }
-    m.needsUpdate = true;
-  });
+    return this.entries[key];
+  }
+  // Windows burn brighter as the evening closes in.
+  setDusk(dusk) { this.entries.window.emissiveIntensity = 0.35 + dusk * 1.5; }
 }

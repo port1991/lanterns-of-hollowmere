@@ -1,195 +1,276 @@
-// character.js — the courier on foot: a stylised explorer with procedural
-// walk / run / jump animation, third-person movement, sprint, jump and swimming-safe shore limits.
+// character.js — the courier on foot: a jointed explorer with a procedural gait (hips, knees,
+// elbows, counter-rotation), a trailing scarf, a swinging lantern and forgiving movement.
 import * as THREE from 'three';
-import { damp, dampAngle, clamp, lerp } from './noise.js';
-import { groundHeight, heightAt, SEA_LEVEL } from './terrain.js';
-import { onCauseway, onIslet } from './landmarks.js';
-import { landmarkById } from './terrain.js';
+import { clamp, damp, dampAngle, angleDelta, lerp } from './noise.js';
+import { groundHeight, onBridge, onPier, wadeDepth, WORLD_HALF } from './terrain.js';
+import { resolve } from './colliders.js';
 
-const mat = (color, opts = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.75, ...opts });
+const cloth = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...o });
 
-function limb(w, h, d, m, pivotY) {
-  const pivot = new THREE.Group();
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
-  mesh.position.y = -h / 2;
-  mesh.castShadow = true;
-  pivot.add(mesh);
-  pivot.position.y = pivotY;
-  return pivot;
+function part(geometry, material, x = 0, y = 0, z = 0, parent) {
+  const m = new THREE.Mesh(geometry, material);
+  m.position.set(x, y, z);
+  m.castShadow = true;
+  parent.add(m);
+  return m;
+}
+const capsule = (r, len) => new THREE.CapsuleGeometry(r, len, 5, 10);
+
+// Two-segment limb. Returns the upper joint; `lower` bends at the knee or elbow.
+function limb(parent, x, y, upper, lower, rUpper, rLower, matUpper, matLower) {
+  const joint = new THREE.Group();
+  joint.position.set(x, y, 0);
+  parent.add(joint);
+  part(capsule(rUpper, upper - rUpper), matUpper, 0, -upper / 2, 0, joint);
+  const hinge = new THREE.Group();
+  hinge.position.y = -upper;
+  joint.add(hinge);
+  part(capsule(rLower, lower - rLower), matLower, 0, -lower / 2, 0, hinge);
+  joint.lower = hinge;
+  return joint;
 }
 
-export function buildCourierModel() {
+function buildModel() {
+  const skin = cloth('#d9a27b', { roughness: 0.7 }), coat = cloth('#b8502a'), coatDark = cloth('#8f3b20'), trousers = cloth('#3f4a5e');
+  const leather = cloth('#4a3322', { roughness: 0.6 }), pack = cloth('#66753f'), felt = cloth('#7c5a34'), wool = cloth('#f0c04e', { side: THREE.DoubleSide }), brass = cloth('#d2a04a', { metalness: 0.7, roughness: 0.35 });
   const root = new THREE.Group();
-  const skin = mat('#d8a27a'), jacket = mat('#c8642c'), pants = mat('#3b4658'), boot = mat('#3a2a1e');
-  const scarf = mat('#e8c25a'), pack = mat('#5b6b3a'), hat = mat('#7a5a36');
-
+  root.name = 'courier';
   const hips = new THREE.Group();
-  hips.position.y = 0.92;
+  hips.position.y = 0.94;
   root.add(hips);
+  part(new THREE.CapsuleGeometry(0.165, 0.1, 4, 12).rotateZ(Math.PI / 2), trousers, 0, 0, 0, hips);
 
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.62, 0.3), jacket);
-  torso.position.y = 0.32; torso.castShadow = true;
-  hips.add(torso);
-  const belt = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.08, 0.32), boot);
-  belt.position.y = 0.02; hips.add(belt);
-  const scarfMesh = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.06, 8, 16), scarf);
-  scarfMesh.rotation.x = Math.PI / 2; scarfMesh.position.y = 0.64;
-  hips.add(scarfMesh);
-  const scarfTail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.4, 0.04), scarf);
-  scarfTail.position.set(0.08, 0.42, -0.19);
-  hips.add(scarfTail);
+  const chest = new THREE.Group();
+  hips.add(chest);
+  part(new THREE.LatheGeometry([[0.0, 0], [0.235, 0], [0.2, 0.14], [0.225, 0.36], [0.205, 0.5], [0.1, 0.58], [0, 0.59]].map(([r, y]) => new THREE.Vector2(r, y)), 16).scale(1, 1, 0.72), coat, 0, 0.03, 0, chest);
+  // coat skirt, belt, buttons, collar
+  part(new THREE.CylinderGeometry(0.215, 0.3, 0.26, 16, 1, true).scale(1, 1, 0.76), cloth('#a84725', { side: THREE.DoubleSide }), 0, -0.07, 0, chest);
+  part(new THREE.CylinderGeometry(0.232, 0.232, 0.07, 16).scale(1, 1, 0.76), leather, 0, 0.07, 0, chest);
+  part(new THREE.BoxGeometry(0.09, 0.08, 0.02), brass, 0, 0.07, 0.178, chest);
+  for (let i = 0; i < 3; i++) part(new THREE.SphereGeometry(0.016, 6, 5), brass, 0.045, 0.2 + i * 0.11, 0.158, chest);
+  part(new THREE.TorusGeometry(0.115, 0.055, 8, 18).rotateX(Math.PI / 2), wool, 0, 0.6, 0, chest);
+  for (const s of [-1, 1]) part(new THREE.TorusGeometry(0.2, 0.02, 5, 14, Math.PI * 1.1).rotateY(Math.PI / 2), leather, s * 0.12, 0.4, -0.02, chest);
 
+  // satchel, bedroll and the lantern that swings from it
+  part(new THREE.BoxGeometry(0.36, 0.42, 0.19, 2, 2, 2), pack, 0, 0.34, -0.25, chest);
+  part(new THREE.BoxGeometry(0.38, 0.16, 0.21), cloth('#525f33'), 0, 0.5, -0.25, chest);
+  for (const s of [-1, 1]) part(new THREE.BoxGeometry(0.035, 0.44, 0.015), leather, s * 0.1, 0.34, -0.352, chest);
+  part(capsule(0.082, 0.36).rotateZ(Math.PI / 2), cloth('#4d7f86'), 0, 0.655, -0.25, chest);
+  const lantern = new THREE.Group();
+  lantern.position.set(0.25, 0.3, -0.26);
+  chest.add(lantern);
+  const flame = new THREE.MeshStandardMaterial({ color: '#ffd891', emissive: '#ff9f3a', emissiveIntensity: 1.6 });
+  part(new THREE.CylinderGeometry(0.045, 0.045, 0.1, 8), flame, 0, -0.17, 0, lantern).castShadow = false;
+  part(new THREE.ConeGeometry(0.07, 0.06, 8), brass, 0, -0.09, 0, lantern);
+  part(new THREE.CylinderGeometry(0.06, 0.065, 0.025, 8), brass, 0, -0.23, 0, lantern);
+
+  // head with a brimmed hat
   const head = new THREE.Group();
-  head.position.y = 0.72;
-  hips.add(head);
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 12), skin);
-  skull.position.y = 0.12; skull.castShadow = true;
-  head.add(skull);
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.175, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), mat('#3a2618'));
-  hair.position.y = 0.14;
-  head.add(hair);
-  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.03, 18), hat);
-  brim.position.y = 0.24;
-  head.add(brim);
-  const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.16, 16), hat);
-  crown.position.y = 0.32;
-  head.add(crown);
-  const eyeM = mat('#1b1b1b');
+  head.position.y = 0.66;
+  chest.add(head);
+  part(new THREE.CylinderGeometry(0.055, 0.06, 0.1, 10), skin, 0, 0, 0, head);
+  part(new THREE.SphereGeometry(0.145, 20, 16).scale(0.92, 1.08, 1), skin, 0, 0.15, 0, head);
+  part(new THREE.SphereGeometry(0.152, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.62).rotateX(-0.5), cloth('#3d291b'), 0, 0.16, -0.012, head);
+  part(new THREE.SphereGeometry(0.022, 8, 6), skin, 0, 0.135, 0.15, head);
   for (const s of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), eyeM);
-    eye.position.set(s * 0.06, 0.13, 0.155);
-    head.add(eye);
+    part(new THREE.SphereGeometry(0.017, 8, 6), cloth('#201a17', { roughness: 0.2 }), s * 0.052, 0.165, 0.132, head);
+    part(new THREE.BoxGeometry(0.042, 0.009, 0.012), cloth('#3d291b'), s * 0.052, 0.2, 0.137, head);
+    part(new THREE.SphereGeometry(0.026, 8, 6), skin, s * 0.137, 0.14, 0, head);
+  }
+  const brim = new THREE.CylinderGeometry(0.29, 0.275, 0.022, 28, 1);
+  const bp = brim.attributes.position;
+  for (let i = 0; i < bp.count; i++) bp.setY(i, bp.getY(i) + Math.abs(bp.getX(i)) ** 2 * 0.75 - Math.max(0, bp.getZ(i)) * 0.09); // rolled sides
+  part(brim, felt, 0, 0.255, 0, head);
+  part(new THREE.LatheGeometry([[0.158, 0], [0.145, 0.1], [0.12, 0.155], [0.05, 0.14], [0, 0.135]].map(([r, y]) => new THREE.Vector2(r, y)), 18), felt, 0, 0.255, 0, head);
+  part(new THREE.CylinderGeometry(0.159, 0.162, 0.035, 18), coatDark, 0, 0.283, 0, head);
+  part(new THREE.ConeGeometry(0.018, 0.22, 5).rotateX(-0.5).rotateZ(-0.35), cloth('#e9e2d0'), 0.15, 0.37, -0.04, head);
+
+  const armL = limb(chest, -0.255, 0.49, 0.27, 0.26, 0.062, 0.05, coat, coatDark), armR = limb(chest, 0.255, 0.49, 0.27, 0.26, 0.062, 0.05, coat, coatDark);
+  for (const a of [armL, armR]) part(new THREE.SphereGeometry(0.054, 10, 8), leather, 0, -0.29, 0, a.lower);
+  const legL = limb(hips, -0.1, -0.02, 0.42, 0.4, 0.084, 0.064, trousers, trousers), legR = limb(hips, 0.1, -0.02, 0.42, 0.4, 0.084, 0.064, trousers, trousers);
+  for (const l of [legL, legR]) {
+    part(new THREE.CylinderGeometry(0.083, 0.076, 0.24, 12), leather, 0, -0.29, 0, l.lower);
+    part(capsule(0.066, 0.13).rotateX(Math.PI / 2).scale(1, 0.85, 1), leather, 0, -0.435, 0.05, l.lower);
   }
 
-  const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.5, 0.22), pack);
-  backpack.position.set(0, 0.34, -0.26); backpack.castShadow = true;
-  hips.add(backpack);
-  const bedroll = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.46, 10), mat('#a3462f'));
-  bedroll.rotation.z = Math.PI / 2; bedroll.position.set(0, 0.64, -0.27);
-  hips.add(bedroll);
-  // lantern hanging from the pack
-  const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.18, 0.12), new THREE.MeshStandardMaterial({ color: '#ffd27a', emissive: '#ffb347', emissiveIntensity: 1.2 }));
-  lantern.position.set(0.24, 0.12, -0.28);
-  hips.add(lantern);
-
-  const armL = limb(0.14, 0.58, 0.15, jacket, 0.58); armL.position.x = -0.33;
-  const armR = limb(0.14, 0.58, 0.15, jacket, 0.58); armR.position.x = 0.33;
-  hips.add(armL, armR);
-  for (const arm of [armL, armR]) {
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), skin);
-    hand.position.y = -0.58;
-    arm.add(hand);
-  }
-  const legL = limb(0.18, 0.86, 0.2, pants, 0.0); legL.position.x = -0.13;
-  const legR = limb(0.18, 0.86, 0.2, pants, 0.0); legR.position.x = 0.13;
-  hips.add(legL, legR);
-  for (const leg of [legL, legR]) {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.16, 0.3), boot);
-    b.position.set(0, -0.8, 0.04); b.castShadow = true;
-    leg.add(b);
-  }
-  return { root, hips, head, armL, armR, legL, legR, lantern };
+  // scarf tail: a ribbon whose spine is simulated in world space
+  const ribbon = new THREE.PlaneGeometry(0.13, 0.75, 1, 7);
+  const scarf = new THREE.Mesh(ribbon, wool);
+  scarf.castShadow = true;
+  scarf.frustumCulled = false;
+  return { root, hips, chest, head, armL, armR, legL, legR, lantern, flame, scarf };
 }
 
 export class Courier {
-  constructor(scene, x, z) {
-    this.model = buildCourierModel();
+  constructor(scene, x, z, glow) {
+    this.model = buildModel();
     this.obj = this.model.root;
-    scene.add(this.obj);
+    scene.add(this.obj, this.model.scarf);
     this.pos = new THREE.Vector3(x, 0, z);
-    this.velY = 0;
-    this.yaw = 0;
-    this.speed = 0;
+    this.yaw = 0; this.speed = 0; this.velY = 0;
+    this.dirX = 0; this.dirZ = 1;
     this.onGround = true;
-    this.phase = 0;
+    this.coyote = 0;      // grace period for jumping just after leaving a ledge
+    this.phase = 0; this.steps = 0; this.idle = 0;
+    this.crouch = 0; this.lean = 0; this.bank = 0; this.swing = 0; this.swingV = 0;
+    this.wave = 0;        // seconds left of the lantern-raising gesture
+    this.spine = Array.from({ length: 8 }, () => new THREE.Vector3());
+    this.lamp = glow ? glow.add(x, 0, z, '#ffb552', { size: 1.5, strength: 0.7, light: 0.45 }) : null;
     this.visible = true;
-    this.stepTimer = 0;
     this.snapToGround();
   }
+  floorAt(x, z) { return groundHeight(x, z); }
   snapToGround() {
     this.pos.y = this.floorAt(this.pos.x, this.pos.z);
+    this.velY = 0;
     this.obj.position.copy(this.pos);
+    this.obj.rotation.y = this.yaw;
+    this.obj.updateMatrixWorld(true);
+    this.spine.forEach((p, i) => { this.neck(p); p.y -= i * 0.1; });
   }
-  floorAt(x, z) {
-    if (onCauseway(x, z)) return 1.15;
-    if (onIslet(x, z)) return 1.6;
-    return groundHeight(x, z);
+  setVisible(v) {
+    this.visible = this.obj.visible = this.model.scarf.visible = v;
+    if (this.lamp) this.lamp.level = v ? 1 : 0;
   }
-  setVisible(v) { this.obj.visible = v; this.visible = v; }
+  raiseLantern() { this.wave = 1.8; }
+  neck(out) { return this.model.chest.localToWorld(out.set(0.05, 0.6, -0.1)); }
 
-  // input: {forward, strafe, sprint, jump}; camYaw: camera yaw
-  update(dt, input, camYaw, onStep) {
-    const walk = 4.6, run = 8.6;
-    const target = input.sprint ? run : walk;
-    let mx = 0, mz = 0;
-    if (input.forward || input.strafe) {
-      const f = new THREE.Vector3(-Math.sin(camYaw), 0, -Math.cos(camYaw));
-      const r = new THREE.Vector3(-f.z, 0, f.x);
-      mx = f.x * input.forward + r.x * input.strafe;
-      mz = f.z * input.forward + r.z * input.strafe;
-      const len = Math.hypot(mx, mz) || 1;
+  // input: { forward, strafe, sprint, jump }; camYaw orients movement to the camera
+  update(dt, input, camYaw, onStep, onLand) {
+    const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
+    let mx = fx * input.forward - fz * input.strafe, mz = fz * input.forward + fx * input.strafe;
+    const len = Math.hypot(mx, mz), moving = len > 0.01;
+    if (moving) {
       mx /= len; mz /= len;
-    }
-    const moving = (mx !== 0 || mz !== 0);
-    this.speed = damp(this.speed, moving ? target : 0, moving ? 9 : 12, dt);
-    if (moving) this.yaw = dampAngle(this.yaw, Math.atan2(mx, mz), 12, dt);
+      const k = 1 - Math.exp(-(this.onGround ? 14 : 4) * dt);
+      this.dirX = lerp(this.dirX, mx, k); this.dirZ = lerp(this.dirZ, mz, k);
+      const turn = angleDelta(this.yaw, Math.atan2(mx, mz));
+      this.bank = damp(this.bank, clamp(-turn * 0.25, -0.22, 0.22) * clamp(this.speed / 6, 0, 1), 8, dt);
+      this.yaw = dampAngle(this.yaw, Math.atan2(mx, mz), 11, dt);
+    } else this.bank = damp(this.bank, 0, 8, dt);
+    const depth = Math.max(0, wadeDepth(this.pos.x, this.pos.z));
+    const top = (input.sprint ? 8.8 : 4.7) * (1 - clamp(depth, 0, 1) * 0.55);
+    this.speed = damp(this.speed, moving ? top : 0, moving ? 7 : 11, dt);
+    if (this.speed < 0.02) this.speed = 0;
 
-    const nx = this.pos.x + mx * this.speed * dt;
-    const nz = this.pos.z + mz * this.speed * dt;
-    // keep out of deep water (sea and mere), allow causeway and islet
-    const floorNew = this.floorAt(nx, nz);
-    const special = onCauseway(nx, nz) || onIslet(nx, nz);
-    if (special || (floorNew > SEA_LEVEL - 0.35 && heightAt(nx, nz) > -1.2)) {
-      // slope limit
-      const rise = floorNew - this.floorAt(this.pos.x, this.pos.z);
-      const dist = Math.hypot(nx - this.pos.x, nz - this.pos.z);
-      if (!(dist > 0 && rise / dist > 1.6 && rise > 0.3)) { this.pos.x = nx; this.pos.z = nz; }
-    }
+    let nx = this.pos.x + this.dirX * this.speed * dt, nz = this.pos.z + this.dirZ * this.speed * dt;
+    const hit = resolve(nx, nz, 0.34, this.pos.y);
+    if (hit) { nx = hit.x; nz = hit.z; }
+    const here = this.floorAt(this.pos.x, this.pos.z), next = this.floorAt(nx, nz);
+    const run = Math.hypot(nx - this.pos.x, nz - this.pos.z);
+    const tooDeep = wadeDepth(nx, nz) > 1.0 && next < here;
+    const tooSteep = run > 0 && next - Math.max(here, this.pos.y) > 0.05 && (next - here) / run > 1.5;
+    if (!tooDeep && !tooSteep && Math.max(Math.abs(nx), Math.abs(nz)) < WORLD_HALF - 5) { this.pos.x = nx; this.pos.z = nz; }
+    else this.speed *= 0.6;
 
     const floor = this.floorAt(this.pos.x, this.pos.z);
-    if (input.jump && this.onGround) { this.velY = 6.4; this.onGround = false; }
-    this.velY -= 18 * dt;
-    this.pos.y += this.velY * dt;
-    if (this.pos.y <= floor) {
-      this.pos.y = floor; this.velY = 0; this.onGround = true;
-    } else if (this.onGround && this.pos.y - floor < 0.6 && this.velY <= 0) {
-      // stick to ground on gentle descents
-      this.pos.y = damp(this.pos.y, floor, 20, dt);
-    } else if (this.pos.y > floor + 0.05) {
+    this.coyote = this.onGround ? 0.12 : this.coyote - dt;
+    if (input.jump && this.coyote > 0 && this.velY <= 0.1) { this.velY = 6.9; this.onGround = false; this.coyote = 0; }
+    if (this.onGround && this.pos.y - floor < 0.55) this.pos.y = floor; // hug gentle descents
+    else {
       this.onGround = false;
+      this.velY -= (this.velY > 0 ? 17 : 24) * dt;
+      this.pos.y += this.velY * dt;
+      if (this.pos.y <= floor && this.velY <= 0) {
+        if (this.velY < -3) { this.crouch = clamp(-this.velY * 0.03, 0.08, 0.34); if (onLand) onLand(-this.velY); }
+        this.pos.y = floor; this.velY = 0; this.onGround = true;
+      }
     }
-    if (this.onGround && this.pos.y < floor) this.pos.y = floor;
-
     this.obj.position.copy(this.pos);
+    this.obj.position.y -= clamp(depth, 0, 1) * 0.08;
     this.obj.rotation.y = this.yaw;
     this.animate(dt, onStep);
   }
 
   animate(dt, onStep) {
-    const m = this.model;
-    const sp = this.speed;
-    this.phase += dt * (4 + sp * 1.5);
-    const amp = clamp(sp / 5, 0, 1.2);
-    if (!this.onGround) {
-      m.legL.rotation.x = damp(m.legL.rotation.x, -0.6, 10, dt);
-      m.legR.rotation.x = damp(m.legR.rotation.x, 0.4, 10, dt);
-      m.armL.rotation.x = damp(m.armL.rotation.x, -2.4, 8, dt);
-      m.armR.rotation.x = damp(m.armR.rotation.x, -2.4, 8, dt);
-      m.hips.position.y = 0.92;
+    const m = this.model, v = this.speed;
+    this.idle += dt;
+    this.crouch = damp(this.crouch, 0, 7, dt);
+    const gait = clamp(v / 4.7, 0, 1), run = clamp((v - 5) / 3.5, 0, 1);
+    this.phase += dt * (v > 0.2 ? lerp(4.2, 7.4, clamp(v / 8.8, 0, 1)) * lerp(1.5, 1.85, run) : 0);
+    const s = Math.sin(this.phase), c = Math.cos(this.phase);
+    const pose = (joint, x, lower, rate = 22) => {
+      joint.rotation.x = damp(joint.rotation.x, x, rate, dt);
+      joint.lower.rotation.x = damp(joint.lower.rotation.x, lower, rate, dt);
+    };
+    const breathe = Math.sin(this.idle * 1.7);
+    if (this.onGround) {
+      const stride = lerp(0.55, 0.95, run) * gait;
+      // the knee folds while its leg swings forward
+      pose(m.legL, -s * stride - this.crouch, Math.max(0, c) * lerp(0.75, 1.75, run) * gait + this.crouch * 2.2);
+      pose(m.legR, s * stride - this.crouch, Math.max(0, -c) * lerp(0.75, 1.75, run) * gait + this.crouch * 2.2);
+      const arm = lerp(0.45, 0.95, run) * gait, bend = -lerp(0.18, 1.45, run) - gait * 0.15;
+      pose(m.armL, s * arm + breathe * 0.02, bend);
+      pose(m.armR, -s * arm + breathe * 0.02, bend);
+      const bob = Math.abs(c) * lerp(0.035, 0.075, run) * gait;
+      m.hips.position.y = damp(m.hips.position.y, 0.94 - 0.03 * gait + bob - this.crouch * 0.6, 24, dt);
+      m.hips.rotation.y = s * 0.12 * gait;
+      m.chest.rotation.y = -s * 0.24 * gait;
+      const beat = Math.floor(this.phase / Math.PI + 0.5);
+      if (v > 0.6 && beat !== this.steps) { this.steps = beat; if (onStep) onStep(run > 0.3, this.surface()); }
     } else {
-      const s = Math.sin(this.phase);
-      m.legL.rotation.x = s * 0.75 * amp;
-      m.legR.rotation.x = -s * 0.75 * amp;
-      m.armL.rotation.x = -s * 0.6 * amp;
-      m.armR.rotation.x = s * 0.6 * amp;
-      m.armL.rotation.z = 0.08; m.armR.rotation.z = -0.08;
-      m.hips.position.y = 0.92 + Math.abs(Math.cos(this.phase)) * 0.06 * amp;
-      m.hips.rotation.x = lerp(m.hips.rotation.x, amp > 0.9 ? 0.14 : 0.03 * amp, 0.1);
-      if (sp > 0.5) {
-        const step = Math.floor(this.phase / Math.PI);
-        if (step !== this.stepTimer) { this.stepTimer = step; if (onStep) onStep(sp > 6); }
-      }
+      const rising = this.velY > 0;
+      pose(m.legL, rising ? -0.9 : -0.35, rising ? 1.3 : 0.4, 11);
+      pose(m.legR, rising ? 0.25 : -0.1, rising ? 0.7 : 0.35, 11);
+      pose(m.armL, rising ? -0.7 : -0.3, -0.7, 11); pose(m.armR, rising ? -0.7 : -0.3, -0.7, 11);
     }
-    m.head.rotation.y = Math.sin(this.phase * 0.3) * 0.05;
+    const spread = this.onGround ? 0.1 : 0.75;
+    m.armL.rotation.z = damp(m.armL.rotation.z, -spread, 10, dt); m.armR.rotation.z = damp(m.armR.rotation.z, spread, 10, dt);
+    if (this.wave > 0) { // lift the lantern hand high
+      this.wave -= dt;
+      const k = clamp(Math.min(this.wave * 3, (1.8 - this.wave) * 4), 0, 1);
+      m.armR.rotation.x = lerp(m.armR.rotation.x, -2.75, k); m.armR.lower.rotation.x = lerp(m.armR.lower.rotation.x, -0.25, k);
+    }
+    this.lean = damp(this.lean, run * 0.2 + gait * 0.05 + this.crouch * 0.6, 8, dt);
+    m.chest.rotation.x = this.lean;
+    m.hips.rotation.z = this.bank;
+    m.chest.scale.y = 1 + breathe * 0.007 * (1 - gait);
+    m.head.rotation.x = -this.lean * 0.7;
+    // glance around while standing still
+    const glance = Math.sin(this.idle * 0.31) * Math.sin(this.idle * 0.83);
+    m.head.rotation.y = damp(m.head.rotation.y, (1 - gait) * glance * 0.6 + s * 0.08 * gait, 5, dt);
+    // the lantern is a small driven pendulum
+    this.swingV += (-this.swing * 60 - this.swingV * 3 + c * gait * 9 - (this.onGround ? 0 : this.velY * 1.5)) * dt;
+    this.swing = clamp(this.swing + this.swingV * dt, -1, 1);
+    m.lantern.rotation.x = this.swing - this.lean;
+    m.flame.emissiveIntensity = 1.5 + Math.sin(this.idle * 11) * 0.25 + Math.sin(this.idle * 23) * 0.15;
+    this.obj.updateMatrixWorld(true);
+    if (this.lamp) { m.lantern.localToWorld(Courier.tmp.set(0, -0.17, 0)); this.lamp.x = Courier.tmp.x; this.lamp.y = Courier.tmp.y; this.lamp.z = Courier.tmp.z; }
+    this.trailScarf(dt);
+  }
+
+  // Verlet-free rope: each point eases towards a wind-blown spot behind the previous one.
+  trailScarf(dt) {
+    const spine = this.spine, segment = 0.105, t = this.idle, side = Courier.side.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    this.neck(spine[0]);
+    const drift = clamp(this.speed / 7, 0, 1);
+    for (let i = 1; i < spine.length; i++) {
+      const p = spine[i], q = spine[i - 1];
+      const flutter = Math.sin(t * (4 + drift * 7) - i * 0.9) * (0.05 + drift * 0.09);
+      const goal = Courier.tmp.set(
+        -Math.sin(this.yaw) * (0.35 + drift) + side.x * flutter * 4 + 0.16, -1.05 + drift * 0.95 - this.velY * 0.12 + flutter, -Math.cos(this.yaw) * (0.35 + drift) + side.z * flutter * 4 + 0.09,
+      ).normalize().multiplyScalar(segment).add(q);
+      p.lerp(goal, 1 - Math.exp(-(20 - i) * dt));
+      p.sub(q).setLength(segment).add(q);
+    }
+    const attr = this.model.scarf.geometry.attributes.position;
+    spine.forEach((p, i) => {
+      const w = 0.045 + i * 0.006;
+      attr.setXYZ(i * 2, p.x - side.x * w, p.y, p.z - side.z * w);
+      attr.setXYZ(i * 2 + 1, p.x + side.x * w, p.y, p.z + side.z * w);
+    });
+    attr.needsUpdate = true;
+    this.model.scarf.geometry.computeVertexNormals();
+  }
+
+  // What the boots are touching, for footstep sounds.
+  surface() {
+    const { x, z } = this.pos;
+    if (wadeDepth(x, z) > 0.04) return 'water';
+    if (onBridge(x, z) || (onPier(x, z) && this.pos.y > 2.4)) return 'wood';
+    if (this.pos.y < 3) return 'sand';
+    return 'earth';
   }
 }
+Courier.tmp = new THREE.Vector3();
+Courier.side = new THREE.Vector3();
