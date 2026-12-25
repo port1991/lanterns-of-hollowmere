@@ -44,17 +44,23 @@ function windy(material, strength, { carpet = false } = {}) {
 
 // ------------------------------------------------------------------ plant models
 // Rounded leaf mass: a lumpy sphere whose normals point outwards, so light wraps softly round it.
-function leafMass(r, x, y, z, low, high, seed, detail = r > 1.65 ? 2 : 1) {
+function leafMass(r, x, y, z, low, high, seed, detail = r > 1.4 ? 2 : 1) {
   const g = flat(new THREE.IcosahedronGeometry(1, detail));
   const p = g.attributes.position, n = g.attributes.normal;
   for (let i = 0; i < p.count; i++) {
     const px = p.getX(i), py = p.getY(i), pz = p.getZ(i);
-    const k = 1 + 0.13 * Math.sin(px * 5.1 + seed) * Math.cos(pz * 4.7 + seed * 2) + 0.09 * Math.sin(py * 8 + px * 6 + seed);
-    n.setXYZ(i, px, py * 0.9 + 0.25, pz);
-    p.setXYZ(i, px * k * r, py * k * r * 0.82, pz * k * r);
+    const lobe = 0.21 * Math.sin(px * 4.6 + seed) * Math.cos(pz * 4.3 + seed * 1.7)
+               + 0.14 * Math.sin(py * 7.2 + px * 5.4 - pz * 4.1 + seed * 2.3);
+    const k = 1 + lobe;
+    // Slightly flatter lower canopy skirt, domed sunlit crown
+    const ySquash = py < 0 ? 0.66 : 0.78;
+    const nx = px * 0.78, ny = py * 0.65 + 0.55, nz = pz * 0.78;
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    n.setXYZ(i, nx / nl, ny / nl, nz / nl);
+    p.setXYZ(i, px * k * r, py * k * r * ySquash, pz * k * r);
   }
-  worldUVs(g, 2.2);
-  paintRamp(g, low, high, -r * 0.75, r * 0.8);
+  worldUVs(g, 1.9);
+  paintRamp(g, low, high, -r * 0.55, r * 0.68);
   return g.translate(x, y, z);
 }
 
@@ -75,7 +81,12 @@ function oak(low, high, bark, seed) {
     [[0, -0.6, 0], [0.12, 2.3, 0], 0.5, 0.3], [[0.1, 2.0, 0], [1.3, 4.0, 0.5], 0.22, 0.1],
     [[0.1, 2.1, 0], [-1.2, 4.1, -0.5], 0.2, 0.1], [[0.12, 2.3, 0], [0.2, 5.0, -0.2], 0.24, 0.1],
   ], bark);
-  const masses = [[0, 4.9, 0, 2.3], [1.7, 4.2, 0.7, 1.6], [-1.6, 4.4, -0.7, 1.7], [0.4, 6.3, -0.4, 1.7], [-0.5, 4.1, 1.6, 1.4], [0.7, 4.2, -1.7, 1.45]];
+  const masses = [
+    [0, 5.1, 0, 2.15], [1.85, 4.15, 0.75, 1.45], [-1.75, 4.35, -0.75, 1.55],
+    [0.35, 6.55, -0.35, 1.55], [-0.65, 4.05, 1.65, 1.35], [0.8, 4.15, -1.75, 1.35],
+    [1.35, 5.55, -0.95, 1.2], [-1.25, 5.65, 0.95, 1.25], [0.1, 7.3, 0.25, 1.05],
+    [-1.85, 3.65, 0.65, 1.05], [1.55, 3.65, -0.85, 1.0],
+  ];
   masses.forEach(([x, y, z, r], i) => parts.push(leafMass(r, x, y, z, low, high, seed + i * 2.3)));
   return mergeGeometries(parts);
 }
@@ -224,11 +235,11 @@ export class Foliage {
     const autumn = (it) => clump.noise(it.x * 0.02 + 40, it.z * 0.02) > 0.22 && it.s > 0.35;
 
     const size = { pine: (it) => 0.85 + it.r * 0.95, oak: (it) => 0.85 + it.r * 0.7, birch: (it) => 0.95 + it.r * 0.55 };
-    this.plant(pine('#1f4a2c', '#4f8246'), leaves, pines, size.pine, { trunk: 0.42, tint: 0.16 });
-    this.plant(oak('#3c6a24', '#86b045', '#5e4430', 1), leaves, broad.filter((it) => !autumn(it) && it.s > 0.5), size.oak, { trunk: 0.5, tint: 0.16 });
-    this.plant(oak('#33602a', '#6f9f42', '#54402f', 9), leaves, broad.filter((it) => !autumn(it) && it.s <= 0.5), size.oak, { trunk: 0.5, tint: 0.16 });
-    this.plant(oak('#a4481f', '#eda23a', '#5e4430', 5), leaves, broad.filter(autumn), size.oak, { trunk: 0.5, tint: 0.12 });
-    this.plant(birch('#a5942c', '#ecd05a'), leaves, birches, size.birch, { trunk: 0.28, tint: 0.12 });
+    this.plant(pine('#123224', '#4b8a52'), leaves, pines, size.pine, { trunk: 0.42, tint: 0.18 });
+    this.plant(oak('#1d4b24', '#94c648', '#523927', 1), leaves, broad.filter((it) => !autumn(it) && it.s > 0.5), size.oak, { trunk: 0.5, tint: 0.18 });
+    this.plant(oak('#16412d', '#73b349', '#493526', 9), leaves, broad.filter((it) => !autumn(it) && it.s <= 0.5), size.oak, { trunk: 0.5, tint: 0.18 });
+    this.plant(oak('#7d2415', '#ffb43e', '#523927', 5), leaves, broad.filter(autumn), size.oak, { trunk: 0.5, tint: 0.14 });
+    this.plant(birch('#8c7a1f', '#f7da59'), leaves, birches, size.birch, { trunk: 0.28, tint: 0.14 });
 
     const rocks = scatter(900, 37, (x, z, h) => clearOfFeatures(x, z, 1) && (slopeAt(x, z) > 0.2 || h < 2.6 || h > 46 || clump.noise(x * 0.3, z * 0.3) > 0.5));
     for (const parity of [0, 1]) {

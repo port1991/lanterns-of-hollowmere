@@ -88,7 +88,7 @@ void main() {
   vec3 H = normalize(uSunDir + V);
   float nh = max(dot(N, H), 0.0);
   float sunUp = smoothstep(-0.02, 0.1, uSunDir.y);
-  col += uSunGlow * (pow(nh, 420.0) * 1.9 + pow(nh, 60.0) * 0.20) * sunUp;
+  col += uSunGlow * (pow(nh, 340.0) * 2.5 + pow(nh, 44.0) * 0.28) * sunUp;
 
   // foam: a lacy line at the waterline and two wave bands rolling in behind it
   float lace = noised(p * 1.25 + vec2(uTime * 0.12, -uTime * 0.1)).x * 0.6 + fine.x * 0.4;
@@ -136,7 +136,7 @@ export class Water {
     this.sky = sky;
     const heightMap = buildHeightTexture();
     this.sea = new THREE.Mesh(warpedPlane(3600, 180), waterMaterial(sky, heightMap, {
-      swell: 1, ripple: 0.36, shallow: '#3fb3a8', deep: '#0f4a68',
+      swell: 1, ripple: 0.38, shallow: '#38c7b8', deep: '#0a3a5c',
     }));
     this.sea.position.y = SEA_LEVEL - 0.15;
     this.sea.frustumCulled = false;

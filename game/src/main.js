@@ -22,6 +22,7 @@ import { fitCanvas, Hud } from './hud.js';
 import { CameraRig } from './camera.js';
 import { loadEnvironment, loadTextures, MaterialLibrary, terrainMaterial } from './materials.js';
 import { autopilot, stage } from './shots.js';
+import { PostFX } from './postfx.js';
 
 const $ = (id) => document.getElementById(id);
 const shotMode = new URLSearchParams(location.search).get('shot');
@@ -40,11 +41,13 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(57, window.innerWidth / window.innerHeight, 0.25, 6000);
 const rig = new CameraRig(camera);
+const postfx = new PostFX(renderer);
 
 function resize() {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  postfx.resize();
   fitCanvas($('worldmap'), window.innerWidth, window.innerHeight);
   fitCanvas($('minimap'), $('minimap').clientWidth || 216, $('minimap').clientHeight || 216);
 }
@@ -409,7 +412,7 @@ function frame(now) {
   world.glow.update(time, camera, sky.dusk);
   world.roving.update(dt, ground, sky.dusk);
   if (state.playing) updateHud(dt);
-  renderer.render(scene, camera);
+  postfx.render(scene, camera, sky.dusk);
 }
 const Titles = { focus: new THREE.Vector3() };
 

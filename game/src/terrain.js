@@ -49,9 +49,38 @@ function islandMask(x, z) {
 
 const bump = (x, z, cx, cz, sigma) => Math.exp(-((x - cx) ** 2 + (z - cz) ** 2) / (2 * sigma * sigma));
 
+
+// Scenic offshore sea-stacks and asymmetric rocky islets framing the archipelago horizon & chart.
+const ISLETS = [
+  { x: -255, z: 468, rx: 46, rz: 24, rot: 0.45, h: 25 },
+  { x: 205,  z: 462, rx: 28, rz: 18, rot: -0.6, h: 19 },
+  { x: -468, z: 325, rx: 52, rz: 26, rot: 1.05, h: 29 },
+  { x: -504, z: -62, rx: 32, rz: 54, rot: 0.25, h: 32 },
+  { x: 492,  z: -95, rx: 44, rz: 22, rot: -0.85, h: 28 },
+  { x: 465,  z: 198, rx: 24, rz: 36, rot: 0.55, h: 22 },
+];
+function isletHeight(x, z) {
+  let best = -16;
+  for (const s of ISLETS) {
+    const dx = x - s.x, dz = z - s.z;
+    const maxR = Math.max(s.rx, s.rz) * 2.3;
+    if (Math.abs(dx) > maxR || Math.abs(dz) > maxR) continue;
+    const c = Math.cos(s.rot), sn = Math.sin(s.rot);
+    const lx = (dx * c - dz * sn) / s.rx;
+    const lz = (dx * sn + dz * c) / s.rz;
+    const wobble = 1 + 0.28 * nCoast.noise(x * 0.025 + s.rot, z * 0.025);
+    const d2 = (lx * lx + lz * lz) / (wobble * wobble);
+    if (d2 > 5.0) continue;
+    const crag = 0.7 + 0.5 * nDetail.ridged(x * 0.032 + s.x * 0.01, z * 0.032, 3);
+    const ih = -14 + (s.h + 14) * Math.exp(-d2 / 0.62) * crag;
+    if (ih > best) best = ih;
+  }
+  return best;
+}
+
 function rawHeight(x, z) {
   const mask = islandMask(x, z);
-  if (mask <= 0.0001) return -14 + 2 * nBase.noise(x * 0.01, z * 0.01);
+  if (mask <= 0.0001) return Math.max(-14 + 2 * nBase.noise(x * 0.01, z * 0.01), isletHeight(x, z));
   const hills = nBase.fbm(x * 0.0035, z * 0.0035, 5) * 26;
   const ridges = nBase.ridged(x * 0.0042 + 11, z * 0.0042 - 7, 4) * 30;
   const detail = nDetail.fbm(x * 0.02, z * 0.02, 3) * 1.6;
@@ -63,7 +92,7 @@ function rawHeight(x, z) {
   // two craggy summits give the northern skyline a silhouette
   h += 34 * bump(x, z, 95, -318, 46) * (0.8 + 0.4 * nDetail.ridged(x * 0.018, z * 0.018, 3));
   h += 26 * bump(x, z, -215, -300, 44) * (0.8 + 0.4 * nDetail.ridged(x * 0.02 + 5, z * 0.02, 3));
-  h = h * mask - 16 * (1 - mask);
+  h = Math.max(h * mask - 16 * (1 - mask), isletHeight(x, z));
   if (h > -1.5 && h < 3.5) h = lerp(h, 1.2 + (h - 1.2) * 0.45, 0.6);
   return h;
 }

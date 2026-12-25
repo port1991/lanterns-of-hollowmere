@@ -1,6 +1,6 @@
 [
-  { "name": "01_overview_landmarks.png", "query": "?shot=overview" },
-  { "name": "02_vehicle_driving.png", "query": "?shot=drive" },
-  { "name": "03_map_route.png", "query": "?shot=map" },
-  { "name": "04_landmark_task.png", "query": "?shot=task" }
+  { "name": "01_overview_landmarks.jpg", "query": "?shot=overview" },
+  { "name": "02_vehicle_driving.jpg", "query": "?shot=drive" },
+  { "name": "03_map_route.jpg", "query": "?shot=map" },
+  { "name": "04_landmark_task.jpg", "query": "?shot=task" }
 ]

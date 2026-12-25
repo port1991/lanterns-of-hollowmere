@@ -71,7 +71,7 @@ vec3 skyGradient(vec3 d) {
   vec3 col = mix(hazeTint(uHorizon, d), uMid, smoothstep(0.015, 0.26, h));
   col = mix(col, uZenith, smoothstep(0.16, 0.8, h));
   float sd = max(dot(d, uSunDir), 0.0);
-  col += uSunGlow * (pow(sd, 5.0) * 0.20 + pow(sd, 28.0) * 0.28);
+  col += uSunGlow * (pow(sd, 4.5) * 0.26 + pow(sd, 24.0) * 0.34);
   return col;
 }`;
 
@@ -151,12 +151,14 @@ void main() {
 
 // Key moments of the evening; every value is interpolated between neighbours.
 const KEYS = [
-  { at: 0, zenith: '#2f6fb4', mid: '#8fbfe0', horizon: '#f3d9b4', glow: '#ffb15e', lit: '#fff6e8', shade: '#b9b6c6',
-    sunLight: '#ffdcae', sun: 3.5, hemiSky: '#bcdcff', hemiGround: '#7a7048', hemi: 1.05, env: 0.42, elevation: 0.42, exposure: 0.92, stars: 0, density: 0.00125 },
-  { at: 0.5, zenith: '#38507f', mid: '#c58d92', horizon: '#f7b077', glow: '#ff7f3a', lit: '#ffd2a3', shade: '#8d6f8c',
-    sunLight: '#ffa362', sun: 3.0, hemiSky: '#b3aede', hemiGround: '#6e5a4a', hemi: 0.95, env: 0.34, elevation: 0.2, exposure: 0.95, stars: 0.12, density: 0.00145 },
-  { at: 1, zenith: '#0c1836', mid: '#2b3f6b', horizon: '#6d6a8c', glow: '#8a4a3c', lit: '#6f7398', shade: '#27304f',
-    sunLight: '#9db4e8', sun: 1.15, hemiSky: '#6f8ac8', hemiGround: '#2c3148', hemi: 0.95, env: 0.12, elevation: 0.3, exposure: 1.0, stars: 1, density: 0.0016 },
+  { at: 0, zenith: '#1954a6', mid: '#6ea8dc', horizon: '#f6cfa0', glow: '#ffa947', lit: '#fff5e0', shade: '#9296b8',
+    sunLight: '#ffd89e', sun: 4.3, hemiSky: '#98c4f4', hemiGround: '#4a4e42', hemi: 0.72, env: 0.26, elevation: 0.36, exposure: 0.96, stars: 0, density: 0.00118 },
+  { at: 0.5, zenith: '#22386e', mid: '#c46c7c', horizon: '#ff9e58', glow: '#ff6e2b', lit: '#ffcb96', shade: '#6f537a',
+    sunLight: '#ff9a52', sun: 3.9, hemiSky: '#9b96d6', hemiGround: '#423648', hemi: 0.68, env: 0.22, elevation: 0.18, exposure: 0.98, stars: 0.18, density: 0.00138 },
+  { at: 0.75, zenith: '#101f4c', mid: '#483b72', horizon: '#b8685c', glow: '#ff7a3d', lit: '#9c7da8', shade: '#2e2b54',
+    sunLight: '#b9a8e6', sun: 2.1, hemiSky: '#6a7ec4', hemiGround: '#25263d', hemi: 0.66, env: 0.15, elevation: 0.24, exposure: 1.04, stars: 0.72, density: 0.00148 },
+  { at: 1, zenith: '#07112b', mid: '#1d305e', horizon: '#52527c', glow: '#7d4138', lit: '#5b638c', shade: '#1c2442',
+    sunLight: '#92aee8', sun: 1.4, hemiSky: '#5d7bc2', hemiGround: '#1e243a', hemi: 0.72, env: 0.11, elevation: 0.3, exposure: 1.05, stars: 1, density: 0.00155 },
 ];
 const COLOR_FIELDS = ['zenith', 'mid', 'horizon', 'glow', 'lit', 'shade', 'sunLight', 'hemiSky', 'hemiGround'];
 // Sky colours stay in display space; light colours go through normal colour management.
@@ -197,7 +199,7 @@ export class Sky {
     this.shadowTexel = (s * 2) / 4096;
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.06;
-    this.sun.shadow.intensity = 0.88;
+    this.sun.shadow.intensity = 1.0;
     scene.add(this.hemi, this.sun, this.sun.target);
     scene.fog = new THREE.FogExp2(0xffffff, 0.0013);
     this.apply(0);

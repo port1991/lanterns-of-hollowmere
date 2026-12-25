@@ -332,8 +332,9 @@ export class GameMap {
     const ctx = this.full.getContext('2d'), ratio = this.full.width / this.full.clientWidth || 1;
     const W = this.full.width / ratio, H = this.full.height / ratio;
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    const desk = ctx.createRadialGradient(W * 0.4, H * 0.5, H * 0.2, W * 0.4, H * 0.5, W * 0.8);
-    desk.addColorStop(0, '#4b3324'); desk.addColorStop(1, '#150e0b');
+    ctx.clearRect(0, 0, W, H);
+    const desk = ctx.createRadialGradient(W * 0.42, H * 0.5, H * 0.18, W * 0.42, H * 0.5, W * 0.85);
+    desk.addColorStop(0, 'rgba(18, 16, 28, 0.34)'); desk.addColorStop(1, 'rgba(8, 8, 16, 0.68)');
     ctx.fillStyle = desk; ctx.fillRect(0, 0, W, H);
     const size = Math.max(240, Math.min(H - 84, W - 400)), ox = Math.max(42, (W - 330 - size) / 2), oy = (H - size) / 2;
     this.layout = { size, ox, oy };

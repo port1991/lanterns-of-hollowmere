@@ -1,6 +1,6 @@
 // shots.js — deterministic staging for the submitted screenshots: ?shot=overview|drive|map|task.
 import { angleDelta, clamp } from './noise.js';
-import { groundHeight, landmarkById } from './terrain.js';
+import { BRIDGE, groundHeight, landmarkById } from './terrain.js';
 import { pointAlong } from './route.js';
 
 function placeCourier(game, x, z, yaw) {
@@ -16,46 +16,61 @@ function placeBuggy(buggy, x, z, yaw) {
 }
 
 const SHOTS = {
-  // Harbor Outpost at golden hour: square, pier, boats, and the courier setting out.
+  // Shot 1 (Cover): Golden-hour overlook above Harbor Outpost — full courier with glowing lantern,
+  // sparkling harbor cove, village cottages, glowing brazier, Wayfarer buggy, coastal road & Lighthouse beam.
   overview(game) {
     game.quest.skipTo(1);
     game.sky.setDusk(0.24, true);
-    placeCourier(game, 39, 352, Math.PI * 1.2);
-    placeBuggy(game.buggy, 45, 347, Math.PI * 1.3);
-    game.rig.yaw = 0.49;
-    return () => ({ from: [61, 6.5, 402], to: [25, 9, 335], fov: 57 });
+    placeCourier(game, 52.0, 366.5, -2.55);
+    placeBuggy(game.buggy, 42, 349, -2.15);
+    game.rig.yaw = 0.55;
+    const ty = groundHeight(24, 332);
+    return () => ({ from: [58.5, 3.0, 376.0], to: [20, ty + 3.8, 330], fov: 58 });
   },
-  // The Wayfarer at speed on the coast road towards the lighthouse.
+  // Shot 2: Wayfarer buggy roaring across the Canyon Suspension Bridge at warm sunset —
+  // blazing tower fire bowls, hanging golden lanterns, red sandstone canyon & sparkling sea inlet.
   drive(game) {
-    game.quest.skipTo(1);
-    game.sky.setDusk(0.3, true);
-    const road = game.coastRoad, start = pointAlong(road, 120);
-    placeBuggy(game.buggy, start.x, start.z, Math.atan2(start.dx, start.dz));
+    const br = landmarkById('bridge');
+    game.quest.skipTo(6);
+    game.sky.setDusk(0.45, true);
+    placeBuggy(game.buggy, BRIDGE.x, BRIDGE.z1 - 12, Math.PI);
     game.enterVehicle(game.buggy);
-    game.buggy.speed = 19;
-    game.rig.yaw = game.buggy.yaw + Math.PI + 0.35;
-    return null;
+    game.buggy.speed = 21;
+    game.rig.yaw = 0.08;
+    return () => {
+      const p = game.buggy.pos;
+      // Keep camera x within BRIDGE.halfWidth (5.4) so floorAt() reads BRIDGE.y cleanly.
+      const camZ = Math.min(p.z + 7.8, BRIDGE.z1 - 1);
+      return {
+        from: [p.x + 2.3, 2.45, camZ],
+        to: [br.x - 0.5, BRIDGE.y + 2.1, p.z - 24],
+        fov: 60,
+      };
+    };
   },
+  // Shot 3: Illustrated Hollowmere World Map floating over the live glowing twilight coast.
   map(game) {
     game.quest.skipTo(2);
     game.quest.discover('arch');
-    game.sky.setDusk(0.2, true);
+    game.sky.setDusk(0.62, true);
     placeCourier(game, -148, 282, -1.9);
     placeBuggy(game.buggy, -118, 292, -1.7);
     for (let i = 0; i < 60; i++) game.map.remember(30 - i * 3, 330 - Math.sin(i * 0.05) * 14 - i * 0.7);
     game.toggleMap(true);
-    return null;
+    return () => ({ from: [60, 4.5, 376], to: [18, groundHeight(26, 330) + 4.0, 326], fov: 56 });
   },
-  // Resetting the ridge beacon: fire lit, sails turning, lanterns kindling down the road.
+  // Shot 4: Blue-hour twilight setpiece at Sunken Stone Arch — glowing cyan-emerald runes,
+  // shimmering lagoon, twin golden lanterns, courier at the rune altar & Wayfarer headlights on the shore.
   task(game) {
-    const w = landmarkById('windmill');
-    game.quest.skipTo(3);
-    game.sky.setDusk(0.5, true);
-    placeCourier(game, w.x - 4.2, w.z + 8.6, Math.PI * 1.2);
-    placeBuggy(game.buggy, w.x + 4.5, w.z + 14.5, 2.5);
+    const a = landmarkById('arch');
+    game.quest.skipTo(2);
+    game.sky.setDusk(0.70, true);
+    placeCourier(game, a.x - 2.0, a.z + 1.5, -1.75);
+    placeBuggy(game.buggy, a.x + 3.2, a.z + 6.4, -2.35);
     game.interact();
     game.courier.wave = 1e6;
-    return () => ({ from: [w.x - 1, 3.0, w.z + 23], to: [w.x + 1.5, groundHeight(w.x, w.z) + 6.6, w.z - 6], fov: 60 });
+    const ty = groundHeight(a.x, a.z);
+    return () => ({ from: [a.x + 12.2, 5.2, a.z + 11.2], to: [a.x - 23, ty + 6.8, a.z - 2.0], fov: 58 });
   },
 };
 
