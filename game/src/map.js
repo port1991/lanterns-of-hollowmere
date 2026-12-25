@@ -41,14 +41,18 @@ export function bakeWorldMap(size = 1000) {
       // sea: a pale wash with ripple lines that follow the shore
       const depth = smoothstep(0, 13, -above);
       r = lerp(r, 118, 0.35 + depth * 0.4); g = lerp(g, 160, 0.35 + depth * 0.4); b = lerp(b, 166, 0.4 + depth * 0.4);
-      for (const line of [1.4, 3.6, 6.6]) if ((-here - line) * (-right - line) < 0 || (-here - line) * (-down - line) < 0) { if (!lake) { r *= 0.86; g *= 0.9; b *= 0.93; } }
+      for (const line of [1.2, 3.2, 6.0, 9.5]) if ((-here - line) * (-right - line) < 0 || (-here - line) * (-down - line) < 0) { if (!lake) { r *= 0.84; g *= 0.89; b *= 0.93; } }
     } else {
       const ci = Math.min(cols - 1, Math.round(i / block)), cj = Math.min(cols - 1, Math.round(j / block)), c = (cj * cols + ci) * 3;
       const relief = clamp(1 + ((here - right) * 0.55 + (here - down) * 0.75) * -0.36, 0.62, 1.22);
       // a watered-down wash of the biome colour over the paper
       const k = 0.42;
       r = lerp(r, tint[c] * 255 * 1.2, k) * relief; g = lerp(g, tint[c + 1] * 255 * 1.08, k) * relief; b = lerp(b, tint[c + 2] * 255 * 1.2, k) * relief;
-      if (Math.floor(here / 9) !== Math.floor(right / 9) || Math.floor(here / 9) !== Math.floor(down / 9)) { r *= 0.88; g *= 0.86; b *= 0.83; }
+      // Topographic elevation contour lines: minor every 6m, bold index every 18m
+      const maj = Math.floor(here / 18) !== Math.floor(right / 18) || Math.floor(here / 18) !== Math.floor(down / 18);
+      const minC = Math.floor(here / 6) !== Math.floor(right / 6) || Math.floor(here / 6) !== Math.floor(down / 6);
+      if (maj) { r *= 0.76; g *= 0.73; b *= 0.68; }
+      else if (minC) { r *= 0.89; g *= 0.87; b *= 0.84; }
     }
     if (above * (right - lake) < 0 || above * (down - lake) < 0) { r = 74; g = 50; b = 34; }
     data[o * 4] = r; data[o * 4 + 1] = g; data[o * 4 + 2] = b; data[o * 4 + 3] = 255;

@@ -188,7 +188,7 @@ export class Hud {
     const behind = v.z > 1;
     let x = (v.x * 0.5 + 0.5) * W, y = (-v.y * 0.5 + 0.5) * H;
     if (behind) { x = W - x; y = H * 0.6; x = x < W / 2 ? 0 : W; }
-    x = clamp(x, 90, W - 90); y = clamp(y, 112, H - 190);
+    const halfW = Math.max(158, (el.offsetWidth || 260) * 0.5 + 18); x = clamp(x, halfW, W - halfW); y = clamp(y, 112, H - 190);
     // keep clear of the tracker and minimap
     if (x < 440 && y < 250) y = 250;
     if (x > W - 330 && y < 310) y = 310;
@@ -208,7 +208,7 @@ export class Hud {
     setText($('mode'), mode);
     setText($('speed-val'), String(Math.round(speed * 3.6)));
     setText($('surface'), surface);
-    setText($('hint-space'), driving ? 'handbrake' : 'jump');
+    setText($('hint-space'), driving ? 'handbrake' : 'jump / glide');
     if (!driving) return;
     const canvas = $('gauge'), ratio = fitCanvas(canvas, 74, 74), ctx = canvas.getContext('2d');
     this.needle = damp(this.needle, clamp(speed / 30, 0, 1), 9, dt);

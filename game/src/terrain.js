@@ -39,12 +39,26 @@ const COVES = [
   { x: -408, z: -170, r: 36, floor: -4.5 },
 ];
 
+// Organic multi-peninsula coastline: sweeping headlands, sheltered bays & rocky capes.
 function islandMask(x, z) {
   const ang = Math.atan2(z, x);
-  const wobble = 1 + 0.11 * nCoast.fbm(Math.cos(ang) * 1.7 + 3.1, Math.sin(ang) * 1.7 - 1.3, 3)
-                   + 0.05 * nCoast.noise(Math.cos(ang) * 4.0, Math.sin(ang) * 4.0);
-  const r = Math.hypot(x * 0.96, z * 1.04) / wobble;
-  return 1 - smoothstep(ISLAND_RADIUS - 120, ISLAND_RADIUS + 40, r);
+  const lobes =
+    0.13 * Math.cos(ang * 2 - 0.55) +
+    0.10 * Math.sin(ang * 3 + 0.95) +
+    0.07 * Math.cos(ang * 5 - 1.2) +
+    0.05 * Math.sin(ang * 7 + 0.4);
+  const fbmCoast =
+    0.16 * nCoast.fbm(Math.cos(ang) * 2.1 + 3.1, Math.sin(ang) * 2.1 - 1.3, 4) +
+    0.07 * nCoast.noise(Math.cos(ang) * 5.2, Math.sin(ang) * 5.2);
+  // Carve three dramatic coastal bays between landmarks so the silhouette reads handcrafted
+  const baySW = -0.15 * Math.exp(-(((ang - 2.02) / 0.28) ** 2));
+  const bayW  = -0.14 * Math.exp(-(((Math.abs(ang) - Math.PI) / 0.26) ** 2));
+  const baySE = -0.13 * Math.exp(-(((ang - 0.62) / 0.25) ** 2));
+  const capeW =  0.11 * Math.exp(-(((ang - 2.57) / 0.22) ** 2)); // Tidewatch lighthouse cape
+  const capeNW = 0.12 * Math.exp(-(((ang + 2.71) / 0.22) ** 2)); // Sunken Arch promontory
+  const wobble = clamp(1.0 + lobes + fbmCoast + baySW + bayW + baySE + capeW + capeNW, 0.72, 1.32);
+  const r = Math.hypot(x * 0.94, z * 1.03) / wobble;
+  return 1 - smoothstep(ISLAND_RADIUS - 115, ISLAND_RADIUS + 38, r);
 }
 
 const bump = (x, z, cx, cz, sigma) => Math.exp(-((x - cx) ** 2 + (z - cz) ** 2) / (2 * sigma * sigma));
@@ -89,9 +103,12 @@ function rawHeight(x, z) {
   h += 16 * bump(x * 0.7 - 18, z, -60, -330, 120);
   h += 11 * bump(x, z, -330, 210, 70);
   h += 9 * bump(x, z, 335, 20, 85);
-  // two craggy summits give the northern skyline a silhouette
-  h += 34 * bump(x, z, 95, -318, 46) * (0.8 + 0.4 * nDetail.ridged(x * 0.018, z * 0.018, 3));
-  h += 26 * bump(x, z, -215, -300, 44) * (0.8 + 0.4 * nDetail.ridged(x * 0.02 + 5, z * 0.02, 3));
+  // Craggy snow-capped northern peaks + high southern coastal overlook promontory
+  h += 52 * bump(x, z, 95, -318, 52) * (0.82 + 0.42 * nDetail.ridged(x * 0.018, z * 0.018, 3));
+  h += 42 * bump(x, z, -215, -300, 48) * (0.82 + 0.42 * nDetail.ridged(x * 0.02 + 5, z * 0.02, 3));
+  h += 24 * bump(x, z, -60, -395, 55) * (0.85 + 0.35 * nDetail.ridged(x * 0.015, z * 0.015, 3));
+  // Dramatic coastal overlook bluff southeast of Harbor Outpost (BotW opening vista)
+  h += 29 * bump(x, z, 148, 355, 42) * (0.92 + 0.14 * nDetail.noise(x * 0.02, z * 0.02));
   h = Math.max(h * mask - 16 * (1 - mask), isletHeight(x, z));
   if (h > -1.5 && h < 3.5) h = lerp(h, 1.2 + (h - 1.2) * 0.45, 0.6);
   return h;
@@ -104,12 +121,24 @@ function terrace(h, step) {
   return (f + smoothstep(0.45, 1.0, k - f)) * step;
 }
 
+export function canyonCenterZ(x) {
+  return CANYON.z + Math.sin((x - BRIDGE.x) * 0.019) * 20 + Math.sin((x - BRIDGE.x) * 0.042) * 5.5;
+}
+
+export function mereRadiusAt(x, z) {
+  const a = Math.atan2(z - MERE.z, x - MERE.x);
+  return MERE.r * (1 + 0.22 * Math.sin(a * 2 - 0.6) + 0.14 * Math.cos(a * 3 + 1.1) + 0.10 * nCoast.noise(Math.cos(a) * 2.4, Math.sin(a) * 2.4));
+}
+
 function carveCanyon(x, z, h) {
-  if (x < CANYON.x0 - 45 || Math.abs(z - CANYON.z) > CANYON.halfWidth * 1.6) return h;
-  const wobble = nDetail.noise(x * 0.03, 4.2) * 3.5;
-  const dz = Math.abs(z - CANYON.z + wobble);
-  const along = smoothstep(CANYON.x0 - 45, CANYON.x0 + 25, x);
-  const across = 1 - smoothstep(CANYON.halfWidth * 0.5, CANYON.halfWidth * 1.18, dz);
+  const cz = canyonCenterZ(x);
+  const flare = smoothstep(BRIDGE.x + 25, BRIDGE.x + 110, x) * 14;
+  const hw = CANYON.halfWidth + flare;
+  if (x < CANYON.x0 - 55 || Math.abs(z - cz) > hw * 1.75) return h;
+  const wobble = nDetail.noise(x * 0.028, 4.2) * 4.5;
+  const dz = Math.abs(z - cz + wobble);
+  const along = smoothstep(CANYON.x0 - 55, CANYON.x0 + 25, x);
+  const across = 1 - smoothstep(hw * 0.45, hw * 1.18, dz);
   const cut = lerp(h, Math.min(h, CANYON.floor), along * across);
   const stepped = terrace(cut, 4.2);
   return lerp(cut, stepped, 0.75 * along * smoothstep(0, 0.1, across) * smoothstep(1, 5, cut));
@@ -117,14 +146,21 @@ function carveCanyon(x, z, h) {
 
 function carveWater(x, z, h) {
   for (const c of COVES) {
-    const d = Math.hypot(x - c.x, z - c.z) + nDetail.noise(x * 0.04, z * 0.04) * 5;
-    if (d < c.r * 1.3) h = lerp(h, Math.min(h, c.floor), 1 - smoothstep(c.r * 0.55, c.r * 1.05, d));
+    const d = Math.hypot(x - c.x, z - c.z) + nDetail.noise(x * 0.04, z * 0.04) * 7;
+    if (d < c.r * 1.35) h = lerp(h, Math.min(h, c.floor), 1 - smoothstep(c.r * 0.52, c.r * 1.05, d));
   }
-  const dm = Math.hypot(x - MERE.x, z - MERE.z) + nDetail.noise(x * 0.03 + 9, z * 0.03) * 6;
-  if (dm < MERE.r * 1.9) {
-    // a gentle bowl around the lake, then the lake bed itself
-    h = lerp(h, clamp(h, MERE.level + 0.9, MERE.level + 3.5), 1 - smoothstep(MERE.r * 1.0, MERE.r * 1.9, dm));
-    h = lerp(h, MERE.bed, 1 - smoothstep(MERE.r * 0.72, MERE.r * 1.02, dm));
+  const mr = mereRadiusAt(x, z);
+  const dm = Math.hypot(x - MERE.x, z - MERE.z) + nDetail.noise(x * 0.03 + 9, z * 0.03) * 5;
+  if (dm < mr * 1.85) {
+    h = lerp(h, clamp(h, MERE.level + 0.9, MERE.level + 3.5), 1 - smoothstep(mr * 1.0, mr * 1.85, dm));
+    h = lerp(h, MERE.bed, 1 - smoothstep(mr * 0.72, mr * 1.02, dm));
+  }
+  // Winding highland stream flowing from Hollowmere east toward Red Canyon
+  if (x > MERE.x + 28 && x < CANYON.x0 + 30) {
+    const t = clamp((x - (MERE.x + 28)) / (CANYON.x0 - MERE.x), 0, 1);
+    const rz = lerp(MERE.z + 8, canyonCenterZ(CANYON.x0), t) + Math.sin(t * Math.PI * 2.5) * 22;
+    const dr = Math.abs(z - rz);
+    if (dr < 18) h = lerp(h, Math.min(h, lerp(MERE.level - 1.2, -1.8, t)), (1 - smoothstep(4.5, 16, dr)) * 0.72);
   }
   return h;
 }
@@ -223,9 +259,10 @@ export function roadDistance(x, z) {
   return best;
 }
 
-export const inMere = (x, z, scale = 1) => Math.hypot(x - MERE.x, z - MERE.z) < MERE.r * scale;
+export const inMere = (x, z, scale = 1) => Math.hypot(x - MERE.x, z - MERE.z) < mereRadiusAt(x, z) * scale;
 export function inCanyonGap(x, z) {
-  return x > CANYON.x0 - 30 && Math.abs(z - CANYON.z) < CANYON.halfWidth + 10;
+  const cz = canyonCenterZ(x);
+  return x > CANYON.x0 - 35 && Math.abs(z - cz) < CANYON.halfWidth + 12;
 }
 
 function analyticHeight(x, z) {
@@ -325,8 +362,8 @@ for (const [name, hex] of Object.entries({
 const strata = new THREE.Color();
 
 function canyonInfluence(x, z) {
-  const across = 1 - smoothstep(CANYON.halfWidth * 1.0, CANYON.halfWidth * 2.6, Math.abs(z - CANYON.z));
-  return across * smoothstep(CANYON.x0 - 70, CANYON.x0 + 10, x);
+  const across = 1 - smoothstep(CANYON.halfWidth * 1.0, CANYON.halfWidth * 2.8, Math.abs(z - canyonCenterZ(x)));
+  return across * smoothstep(CANYON.x0 - 75, CANYON.x0 + 10, x);
 }
 
 export function terrainColor(x, z, h, slope, out) {
@@ -338,7 +375,7 @@ export function terrainColor(x, z, h, slope, out) {
   out.lerp(C.forest, smoothstep(0.52, 0.76, m) * 0.8);
   out.lerp(C.highland, smoothstep(36, 58, h) * 0.8);
   out.lerp(C.heather, smoothstep(40, 56, h) * smoothstep(0.05, 0.35, nDetail.noise(x * 0.025, z * 0.025)) * 0.55);
-  out.lerp(C.snow, smoothstep(76, 88, h + nDetail.noise(x * 0.06, z * 0.06) * 6));
+  out.lerp(C.snow, smoothstep(58, 72, h + nDetail.noise(x * 0.06, z * 0.06) * 6));
   const canyon = canyonInfluence(x, z);
   if (canyon > 0) out.lerp(C.canyonFloor, canyon * 0.7);
 

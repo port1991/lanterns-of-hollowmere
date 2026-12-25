@@ -23,6 +23,7 @@ import { CameraRig } from './camera.js';
 import { loadEnvironment, loadTextures, MaterialLibrary, terrainMaterial } from './materials.js';
 import { autopilot, stage } from './shots.js';
 import { PostFX } from './postfx.js';
+import { UpdraftSystem, PrismPuzzleSystem, IslandNPCs } from './world_extras.js';
 
 const $ = (id) => document.getElementById(id);
 const shotMode = new URLSearchParams(location.search).get('shot');
@@ -168,6 +169,19 @@ function sparkle(x, y, z, count, force) {
 }
 
 function interact() {
+  if (world && !state.driving) {
+    const p = playerPos();
+    const prism = world.prisms && world.prisms.nearest(p.x, p.z);
+    if (prism && !prism.aligned) {
+      const res = world.prisms.tune(prism);
+      audio.pickup();
+      sparkle(prism.x, groundHeight(prism.x, prism.z) + 2, prism.z, 22, 2.5);
+      hud.toast(res === 'aligned' ? 'Relay beam aligned across Hollowmere!' : 'Rune prism tuned — align the twin prism', 3);
+      return;
+    }
+    const npc = world.npcs && world.npcs.nearest(p.x, p.z);
+    if (npc) { audio.click(); hud.toast(npc.line, 4.5); return; }
+  }
   const p = playerPos(), event = quest.interact(p.x, p.z);
   if (!event) return;
   quest.waypoint = null;
@@ -214,7 +228,7 @@ $('worldmap').addEventListener('click', (e) => {
 $('worldmap').addEventListener('contextmenu', (e) => { e.preventDefault(); setWaypoint(null); });
 
 function cycleTime() {
-  const names = [[0, 'Golden hour'], [0.5, 'Sunset'], [1, 'Lantern night']];
+  const names = [[0, 'Morning daylight'], [0.36, 'Golden hour'], [0.68, 'Blue-hour twilight'], [1, 'Lantern night']];
   const next = names.find(([d]) => d > world.sky.targetDusk + 0.05) || names[0];
   state.dusk = next[0];
   world.sky.setDusk(next[0]);
@@ -251,6 +265,7 @@ function handleKeys() {
   if (!state.mapOpen) {
     if (hit('KeyE')) toggleVehicle();
     if (hit('KeyF')) interact();
+    if (hit('KeyG') && !state.driving) { const on = world.courier.toggleGlide(); hud.toast(on ? 'Lantern Paraglider deployed' : 'Paraglider stowed', 1.8); }
   }
   pressed.clear();
 }
@@ -277,7 +292,7 @@ function updateGameplay(dt) {
     courier.pos.copy(v.pos);
     state.handbrake = input.brake;
   } else {
-    courier.update(dt, { forward, strafe, sprint: sprinting, jump: space }, rig.yaw,
+    courier.update(dt, { forward, strafe, sprint: sprinting, jump: space, updraft: world.updrafts ? world.updrafts.liftAt(courier.pos.x, courier.pos.y, courier.pos.z) : 0 }, rig.yaw,
       (run, surface) => {
         audio.footstep(run, surface);
         const p = courier.pos;
@@ -313,6 +328,8 @@ function updateGameplay(dt) {
 
   let prompt = null;
   if (quest.nearTarget(p.x, p.z)) prompt = `<b>F</b>${quest.current.verb}`;
+  else if (!state.driving && world.prisms && world.prisms.nearest(p.x, p.z) && !world.prisms.nearest(p.x, p.z).aligned) prompt = '<b>F</b>Align Rune Prism';
+  else if (!state.driving && world.npcs && world.npcs.nearest(p.x, p.z)) prompt = '<b>F</b>Talk to ' + world.npcs.nearest(p.x, p.z).name;
   else if (!state.driving && nearestBuggy()) prompt = '<b>E</b>Drive the Wayfarer';
   hud.prompt(state.mapOpen ? null : prompt);
 
@@ -361,7 +378,7 @@ function updateHud(dt) {
   const ground = onBridge(p.x, p.z) ? 'Bridge deck' : isRoad(p.x, p.z) ? 'Road' : wadeDepth(p.x, p.z) > 0.05 ? 'Shallows' : state.driving ? 'Off-road' : 'Open ground';
   hud.status(state.driving
     ? { driving: true, speed: Math.abs(v.speed), mode: v.airborne ? 'AIRBORNE' : Math.abs(v.slip) > 3.2 ? 'DRIFTING' : 'WAYFARER', surface: ground, handbrake: state.handbrake }
-    : { driving: false, speed: world.courier.speed, mode: world.courier.speed > 6 ? 'SPRINTING' : 'ON FOOT', surface: ground }, dt);
+    : { driving: false, speed: world.courier.speed, mode: world.courier.gliding ? 'GLIDING' : world.courier.speed > 6 ? 'SPRINTING' : 'ON FOOT', surface: ground }, dt);
 }
 
 // Trades resolution for smoothness on slower graphics hardware. Only ever steps down.
@@ -401,6 +418,9 @@ function frame(now) {
   world.roadLanterns.update(dt, quest.completed);
   world.lakeLanterns.update(time, dt, quest.completed);
   world.bonus.update(time);
+  world.updrafts.update(time);
+  world.prisms.update(time, quest.completed);
+  world.npcs.update(time);
   world.foliage.update(time, state.playing ? ground : camera.position);
   world.foliage.clearAround(camera.position, shotFraming ? 9 : 1.6);
   world.guidance.update(state.playing ? state.route : null, time, ground, sky.dusk);
@@ -445,7 +465,7 @@ async function boot() {
     return {
       sky, glow, library, water, landmarks, foliage, roadLanterns, lakeLanterns, bonus, courier, buggy, buggies: [buggy, ...spare], puffs, tracks,
       embers: new ParticlePool(scene, 700, true), headlight: new Headlight(scene), roving: new RovingLights(scene, glow),
-      atmosphere: new Atmosphere(scene), guidance: new RouteGuidance(scene, glow), effects: { puffs, tracks, colours: COLOURS, dusk: 0 }, map: null,
+      updrafts: new UpdraftSystem(scene), prisms: new PrismPuzzleSystem(scene, glow), npcs: new IslandNPCs(scene), atmosphere: new Atmosphere(scene), guidance: new RouteGuidance(scene, glow), effects: { puffs, tracks, colours: COLOURS, dusk: 0 }, map: null,
     };
   });
   world.map = await step('Inking the map…', 0.92, () => new GameMap(bakeWorldMap(), $('minimap'), $('worldmap')));
@@ -465,7 +485,7 @@ async function boot() {
     startGame();
     const lighthouse = landmarkById('lighthouse');
     shotFraming = stage(shotMode, {
-      courier, buggy, quest, sky, rig, map: world.map, toggleMap, interact, enterVehicle,
+      courier, buggy, quest, sky, rig, map: world.map, prisms: world.prisms, toggleMap, interact, enterVehicle,
       coastRoad: findRoute(harbor.x, harbor.z, lighthouse.x, lighthouse.z),
       settle() {
         landmarks.settle(quest.completed);

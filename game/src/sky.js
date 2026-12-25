@@ -71,7 +71,7 @@ vec3 skyGradient(vec3 d) {
   vec3 col = mix(hazeTint(uHorizon, d), uMid, smoothstep(0.015, 0.26, h));
   col = mix(col, uZenith, smoothstep(0.16, 0.8, h));
   float sd = max(dot(d, uSunDir), 0.0);
-  col += uSunGlow * (pow(sd, 4.5) * 0.26 + pow(sd, 24.0) * 0.34);
+  col += uSunGlow * (pow(sd, 6.0) * 0.16 + pow(sd, 28.0) * 0.26);
   return col;
 }`;
 
@@ -151,14 +151,14 @@ void main() {
 
 // Key moments of the evening; every value is interpolated between neighbours.
 const KEYS = [
-  { at: 0, zenith: '#1954a6', mid: '#6ea8dc', horizon: '#f6cfa0', glow: '#ffa947', lit: '#fff5e0', shade: '#9296b8',
-    sunLight: '#ffd89e', sun: 4.3, hemiSky: '#98c4f4', hemiGround: '#4a4e42', hemi: 0.72, env: 0.26, elevation: 0.36, exposure: 0.96, stars: 0, density: 0.00118 },
-  { at: 0.5, zenith: '#22386e', mid: '#c46c7c', horizon: '#ff9e58', glow: '#ff6e2b', lit: '#ffcb96', shade: '#6f537a',
-    sunLight: '#ff9a52', sun: 3.9, hemiSky: '#9b96d6', hemiGround: '#423648', hemi: 0.68, env: 0.22, elevation: 0.18, exposure: 0.98, stars: 0.18, density: 0.00138 },
-  { at: 0.75, zenith: '#101f4c', mid: '#483b72', horizon: '#b8685c', glow: '#ff7a3d', lit: '#9c7da8', shade: '#2e2b54',
-    sunLight: '#b9a8e6', sun: 2.1, hemiSky: '#6a7ec4', hemiGround: '#25263d', hemi: 0.66, env: 0.15, elevation: 0.24, exposure: 1.04, stars: 0.72, density: 0.00148 },
-  { at: 1, zenith: '#07112b', mid: '#1d305e', horizon: '#52527c', glow: '#7d4138', lit: '#5b638c', shade: '#1c2442',
-    sunLight: '#92aee8', sun: 1.4, hemiSky: '#5d7bc2', hemiGround: '#1e243a', hemi: 0.72, env: 0.11, elevation: 0.3, exposure: 1.05, stars: 1, density: 0.00155 },
+  { at: 0, zenith: '#0f4ea8', mid: '#5ea8e8', horizon: '#cfe8f9', glow: '#ffe4ad', lit: '#ffffff', shade: '#9db4cc',
+    sunLight: '#fff4de', sun: 4.5, hemiSky: '#98ccf8', hemiGround: '#4a5442', hemi: 0.78, env: 0.30, elevation: 0.62, exposure: 0.94, stars: 0, density: 0.00095 },
+  { at: 0.36, zenith: '#1d3c7a', mid: '#cf7478', horizon: '#ffaa58', glow: '#ff742e', lit: '#ffd29a', shade: '#6e527a',
+    sunLight: '#ffa456', sun: 4.1, hemiSky: '#9e96d6', hemiGround: '#443648', hemi: 0.70, env: 0.24, elevation: 0.20, exposure: 0.98, stars: 0.14, density: 0.00125 },
+  { at: 0.68, zenith: '#091742', mid: '#23366e', horizon: '#754e66', glow: '#e87644', lit: '#8d74a2', shade: '#24234a',
+    sunLight: '#a6b4ea', sun: 1.9, hemiSky: '#5c78c8', hemiGround: '#20223a', hemi: 0.68, env: 0.16, elevation: 0.16, exposure: 1.05, stars: 0.78, density: 0.00142 },
+  { at: 1, zenith: '#060f26', mid: '#172852', horizon: '#454870', glow: '#6e3a34', lit: '#535b84', shade: '#18203c',
+    sunLight: '#8ca8e4', sun: 1.35, hemiSky: '#5472ba', hemiGround: '#1b2136', hemi: 0.70, env: 0.11, elevation: 0.28, exposure: 1.06, stars: 1, density: 0.00155 },
 ];
 const COLOR_FIELDS = ['zenith', 'mid', 'horizon', 'glow', 'lit', 'shade', 'sunLight', 'hemiSky', 'hemiGround'];
 // Sky colours stay in display space; light colours go through normal colour management.

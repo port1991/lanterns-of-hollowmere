@@ -60,6 +60,40 @@ function bodyModel(library) {
   return b.build('buggy-body');
 }
 
+
+// Animated seated courier driver inside the Wayfarer cockpit (visible whenever occupied).
+function buildSeatedDriver() {
+  const g = new THREE.Group();
+  const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.78, ...o });
+  const coat = mat('#c0542b'), skin = mat('#d9a27b', { roughness: 0.68 }), hat = mat('#6e4e2d');
+  const scarf = mat('#f3c44f'), leather = mat('#3f2b1c'), brass = mat('#d8a64e', { metalness: 0.7, roughness: 0.35 });
+  const add = (geo, m, x, y, z, rx = 0, ry = 0, rz = 0, parent = g) => {
+    const mesh = new THREE.Mesh(geo, m);
+    mesh.position.set(x, y, z); mesh.rotation.set(rx, ry, rz); mesh.castShadow = true;
+    parent.add(mesh); return mesh;
+  };
+  // Seated torso + shoulders + belt
+  const torso = new THREE.Group(); torso.position.set(-0.36, 1.42, -0.28); g.add(torso);
+  add(new THREE.CylinderGeometry(0.18, 0.22, 0.46, 12), coat, 0, 0.22, 0, 0.08, 0, 0, torso);
+  add(new THREE.TorusGeometry(0.11, 0.055, 8, 16), scarf, 0, 0.47, 0.01, Math.PI / 2, 0, 0, torso);
+  // Flowing scarf tail fluttering behind the driver's shoulder
+  const tail = add(new THREE.BoxGeometry(0.11, 0.04, 0.42), scarf, 0.1, 0.44, -0.22, -0.15, 0.18, 0, torso);
+  // Head & wide-brimmed explorer hat
+  const head = new THREE.Group(); head.position.set(0, 0.56, 0.02); torso.add(head);
+  add(new THREE.SphereGeometry(0.135, 12, 10), skin, 0, 0.08, 0, 0, 0, 0, head);
+  add(new THREE.CylinderGeometry(0.27, 0.29, 0.03, 14), hat, 0, 0.17, 0, -0.08, 0, 0, head);
+  add(new THREE.CylinderGeometry(0.13, 0.16, 0.14, 12), hat, 0, 0.24, 0, -0.08, 0, 0, head);
+  add(new THREE.CylinderGeometry(0.155, 0.158, 0.035, 12), brass, 0, 0.195, 0, -0.08, 0, 0, head);
+  // Arms reaching forward to grip the steering wheel
+  for (const s of [-1, 1]) {
+    add(new THREE.CapsuleGeometry(0.055, 0.36, 4, 8), coat, s * 0.19, 0.36, 0.22, 1.15, -s * 0.18, 0, torso);
+    add(new THREE.SphereGeometry(0.048, 8, 6), leather, s * 0.14, 0.28, 0.45, 0, 0, 0, torso);
+  }
+  g.visible = false;
+  g.userData = { torso, head, tail };
+  return g;
+}
+
 function wheelModel(library) {
   const b = new Builder(library, new THREE.Vector3(), 5);
   b.jitter = 0.03;
@@ -115,6 +149,8 @@ export class Buggy {
     this.flag.position.set(-0.78, 2.8, -1.62);
     this.flagRest = this.flag.geometry.attributes.position.clone();
     this.body.add(this.flag);
+    this.driver = buildSeatedDriver();
+    this.body.add(this.driver);
 
     this.pos = new THREE.Vector3(x, 0, z);
     this.yaw = yaw;
@@ -282,6 +318,15 @@ export class Buggy {
       w.pivot.position.y = WHEEL_RADIUS + w.drop;
     }
     this.lampMaterial.color.set(lit ? '#fff4d2' : '#b9ad8c');
+    if (this.driver) {
+      this.driver.visible = lit;
+      if (lit) {
+        const d = this.driver.userData;
+        d.torso.rotation.z = -this.steer * 0.16;
+        d.head.rotation.y = this.steer * 0.38;
+        d.tail.rotation.y = 0.15 + Math.sin(performance.now() * 0.012 + v) * (0.12 + clamp(v / 22, 0, 0.45));
+      }
+    }
     this.beamMaterial.uniforms.uStrength.value = damp(this.beamMaterial.uniforms.uStrength.value, lit ? 0.12 + dusk * 0.4 : 0, 5, dt);
     this.tailMaterial.emissiveIntensity = damp(this.tailMaterial.emissiveIntensity, this.braking ? 4 : lit ? 0.9 : 0.15, 18, dt);
     // pennant ripples harder with speed

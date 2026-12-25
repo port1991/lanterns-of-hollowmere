@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { clamp, damp, dampAngle, angleDelta, lerp } from './noise.js';
 import { groundHeight, onBridge, onPier, wadeDepth, WORLD_HALF } from './terrain.js';
 import { resolve } from './colliders.js';
+import { buildParaglider } from './world_extras.js';
 
 const cloth = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...o });
 
@@ -104,6 +105,9 @@ function buildModel() {
 export class Courier {
   constructor(scene, x, z, glow) {
     this.model = buildModel();
+    this.glider = buildParaglider();
+    this.model.chest.add(this.glider);
+    this.gliding = false;
     this.obj = this.model.root;
     scene.add(this.obj, this.model.scarf);
     this.pos = new THREE.Vector3(x, 0, z);
@@ -120,11 +124,24 @@ export class Courier {
     this.snapToGround();
   }
   floorAt(x, z) { return groundHeight(x, z); }
+  toggleGlide() {
+    if (this.gliding) { this.gliding = false; return false; }
+    if (this.onGround) { this.velY = 7.4; this.pos.y += 0.45; this.onGround = false; }
+    this.gliding = true;
+    return true;
+  }
   snapToGround() {
     this.pos.y = this.floorAt(this.pos.x, this.pos.z);
     this.velY = 0;
     this.obj.position.copy(this.pos);
     this.obj.rotation.y = this.yaw;
+    if (this.glider) {
+      this.glider.visible = this.gliding;
+      if (this.gliding) {
+        this.glider.rotation.z = clamp(this.bank * 1.4, -0.32, 0.32);
+        this.glider.rotation.x = 0.08 + Math.sin(this.idle * 3.5) * 0.03;
+      }
+    }
     this.obj.updateMatrixWorld(true);
     this.spine.forEach((p, i) => { this.neck(p); p.y -= i * 0.1; });
   }
@@ -166,14 +183,21 @@ export class Courier {
     const floor = this.floorAt(this.pos.x, this.pos.z);
     this.coyote = this.onGround ? 0.12 : this.coyote - dt;
     if (input.jump && this.coyote > 0 && this.velY <= 0.1) { this.velY = 6.9; this.onGround = false; this.coyote = 0; }
+    else if (input.jump && !this.onGround && this.velY < -0.5 && !this.gliding && this.pos.y - floor > 1.4) { this.gliding = true; }
     if (this.onGround && this.pos.y - floor < 0.55) this.pos.y = floor; // hug gentle descents
     else {
       this.onGround = false;
-      this.velY -= (this.velY > 0 ? 17 : 24) * dt;
+      const lift = input.updraft || 0;
+      if (this.gliding) {
+        this.speed = damp(this.speed, moving ? 12.6 : 7.2, 4, dt);
+        this.velY = damp(this.velY, lift > 0 ? Math.min(lift, 9.5) : -2.2, 5.5, dt);
+      } else {
+        this.velY -= (this.velY > 0 ? 17 : 24) * dt;
+      }
       this.pos.y += this.velY * dt;
       if (this.pos.y <= floor && this.velY <= 0) {
-        if (this.velY < -3) { this.crouch = clamp(-this.velY * 0.03, 0.08, 0.34); if (onLand) onLand(-this.velY); }
-        this.pos.y = floor; this.velY = 0; this.onGround = true;
+        if (this.velY < -3 && !this.gliding) { this.crouch = clamp(-this.velY * 0.03, 0.08, 0.34); if (onLand) onLand(-this.velY); }
+        this.pos.y = floor; this.velY = 0; this.onGround = true; this.gliding = false;
       }
     }
     this.obj.position.copy(this.pos);

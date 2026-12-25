@@ -156,7 +156,7 @@ export class PostFX {
     this.compMat.uniforms.uScene.value = this.sceneTex;
     this.compMat.uniforms.uBloom.value = this.rtA.texture;
     this.compMat.uniforms.uBloomStrength.value = 0.32 + dusk * 0.22;
-    this.compMat.uniforms.uDusk.value = dusk;
+    this.compMat.uniforms.uDusk.value = dusk; this.compMat.uniforms.uBloomStrength.value = 0.26 + dusk * 0.36;
     this.quad.material = this.compMat;
     r.setRenderTarget(null);
     r.render(this.quadScene, this.quadCam);

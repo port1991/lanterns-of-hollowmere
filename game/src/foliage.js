@@ -49,18 +49,18 @@ function leafMass(r, x, y, z, low, high, seed, detail = r > 1.4 ? 2 : 1) {
   const p = g.attributes.position, n = g.attributes.normal;
   for (let i = 0; i < p.count; i++) {
     const px = p.getX(i), py = p.getY(i), pz = p.getZ(i);
-    const lobe = 0.21 * Math.sin(px * 4.6 + seed) * Math.cos(pz * 4.3 + seed * 1.7)
-               + 0.14 * Math.sin(py * 7.2 + px * 5.4 - pz * 4.1 + seed * 2.3);
-    const k = 1 + lobe;
-    // Slightly flatter lower canopy skirt, domed sunlit crown
-    const ySquash = py < 0 ? 0.66 : 0.78;
-    const nx = px * 0.78, ny = py * 0.65 + 0.55, nz = pz * 0.78;
+    // Layered stylized bough lobes — flatter wide painterly plates instead of round blobs
+    const tiers = 0.16 * Math.sin(py * 9.5 + seed) + 0.24 * Math.sin(px * 5.2 + seed) * Math.cos(pz * 4.8 + seed * 1.7);
+    const edge = 0.15 * Math.cos(Math.atan2(pz, px) * 5.0 + seed * 2.1);
+    const k = 1 + tiers + edge * (1 - Math.abs(py) * 0.6);
+    const ySquash = py < 0 ? 0.46 : 0.62;
+    const nx = px * 0.65, ny = py * 0.55 + 0.68, nz = pz * 0.65;
     const nl = Math.hypot(nx, ny, nz) || 1;
     n.setXYZ(i, nx / nl, ny / nl, nz / nl);
-    p.setXYZ(i, px * k * r, py * k * r * ySquash, pz * k * r);
+    p.setXYZ(i, px * k * r * 1.12, py * k * r * ySquash, pz * k * r * 1.12);
   }
   worldUVs(g, 1.9);
-  paintRamp(g, low, high, -r * 0.55, r * 0.68);
+  paintRamp(g, low, high, -r * 0.45, r * 0.55);
   return g.translate(x, y, z);
 }
 
@@ -102,8 +102,8 @@ function birch(low, high) {
 }
 
 function pine(low, high) {
-  const parts = trunk([[[0, -0.6, 0], [0, 7.4, 0], 0.34, 0.08]], '#5b4130');
-  const tiers = 6;
+  const parts = trunk([[[0, -0.6, 0], [0, 8.8, 0], 0.36, 0.08]], '#5b4130');
+  const tiers = 7;
   for (let t = 0; t < tiers; t++) {
     const k = t / (tiers - 1), r = 2.75 * (1 - k * 0.78), h = 2.3 - k * 0.5, y = 1.6 + t * 1.15, sides = 14;
     const pos = [], nrm = [], uv = [];
